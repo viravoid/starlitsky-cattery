@@ -187,6 +187,7 @@ try {
   assert.equal(dryRun.summary.objectsToUpload, 10);
   assert.equal(dryRun.summary.contentJsonReferencesToAppend, 10);
   assert.equal(dryRun.summary.remoteDeletes, 0);
+  assert.deepEqual(dryRun.summary.beforeCounts, beforeDryRun);
   assert.deepEqual(await countAllTables(), beforeDryRun, "dry-run must not mutate the DB");
   assert.equal(putObjectKeys.length, 0, "dry-run must not perform network PUT");
   assertNoSecretLikeOutput(dryRun);

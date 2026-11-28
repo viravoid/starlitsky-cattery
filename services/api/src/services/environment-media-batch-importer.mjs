@@ -843,11 +843,14 @@ function summarizePlan(items, beforeCounts) {
 }
 
 async function countEnvironmentMediaBatchTables(client) {
-  const pairs = await Promise.all([
+  const pendingPairs = [
     ["mediaAsset", countRequiredModel(client, "mediaAsset")],
     ["mediaBinding", countRequiredModel(client, "mediaBinding")],
     ...DISALLOWED_COUNT_MODELS.map((model) => [model, countOptionalModel(client, model)]),
-  ]);
+  ];
+  const pairs = await Promise.all(
+    pendingPairs.map(async ([name, pendingCount]) => [name, await pendingCount]),
+  );
   return Object.fromEntries(pairs);
 }
 
