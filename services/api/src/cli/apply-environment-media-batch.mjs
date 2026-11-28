@@ -4,6 +4,7 @@ import { prisma } from "../db/prisma.mjs";
 import {
   EnvironmentMediaBatchImportError,
   assertEnvironmentMediaBatchRuntime,
+  loadEnvironmentMediaSourceManifest,
   runEnvironmentMediaBatchImport,
 } from "../services/environment-media-batch-importer.mjs";
 
@@ -16,6 +17,9 @@ try {
   const result = await runEnvironmentMediaBatchImport({
     apply: options.apply,
     client: prisma,
+    manifest: options.manifestPath
+      ? loadEnvironmentMediaSourceManifest({ manifestPath: options.manifestPath })
+      : undefined,
     runtimeContext,
     sourceDir: options.sourceDir,
   });
@@ -44,6 +48,7 @@ function parseArgs(args) {
     apply: false,
     confirmProduction: false,
     json: false,
+    manifestPath: "",
     sourceDir: "",
   };
   for (let index = 0; index < args.length; index += 1) {
@@ -54,6 +59,11 @@ function parseArgs(args) {
       parsed.confirmProduction = true;
     } else if (arg === "--json") {
       parsed.json = true;
+    } else if (arg === "--manifest") {
+      parsed.manifestPath = args[index + 1] ?? "";
+      index += 1;
+    } else if (arg.startsWith("--manifest=")) {
+      parsed.manifestPath = arg.slice("--manifest=".length);
     } else if (arg === "--source-dir") {
       parsed.sourceDir = args[index + 1] ?? "";
       index += 1;
