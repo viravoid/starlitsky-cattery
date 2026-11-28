@@ -22,6 +22,14 @@ const SUPPORTED_ENVIRONMENT_SLOTS = new Set([
   "environment:medical",
 ]);
 const APPEND_MODES = new Set(["append-or-manual-bind"]);
+const EXISTING_ONLY_BATCH_ID = "environment-media-2026-09-05";
+const EXISTING_ONLY_ITEM_IDS = new Set([
+  "environment-public-area-2026-09-05",
+  "environment-medical-room-2026-09-05",
+  "environment-maternity-01-2026-09-05",
+  "environment-maternity-02-2026-09-05",
+  "environment-maternity-03-2026-09-05",
+]);
 const ALLOWED_MIME_TYPES = new Set(["image/jpeg"]);
 const DISALLOWED_COUNT_MODELS = [
   "user",
@@ -115,8 +123,15 @@ export function validateEnvironmentMediaSourceManifest(manifest) {
   if (manifest?.uploadedToCos !== false) {
     errors.push("manifest.uploadedToCos must stay false until a real target apply completes");
   }
-  if (!Array.isArray(manifest?.items) || manifest.items.length !== 10) {
-    errors.push("manifest.items must contain exactly 10 entries");
+  const existingOnly = manifest?.sourceBatchId === EXISTING_ONLY_BATCH_ID;
+  if (existingOnly && manifest?.reuseExistingOnly !== true) {
+    errors.push("the 2026-09-05 batch must reuse existing media only");
+  }
+  if (!existingOnly && manifest?.reuseExistingOnly === true) {
+    errors.push("reuseExistingOnly is reserved for the 2026-09-05 batch");
+  }
+  if (!Array.isArray(manifest?.items) || manifest.items.length !== (existingOnly ? 5 : 10)) {
+    errors.push(`manifest.items must contain exactly ${existingOnly ? 5 : 10} entries`);
   }
 
   const seenIds = new Set();
@@ -138,6 +153,9 @@ export function validateEnvironmentMediaSourceManifest(manifest) {
     seenIds.add(item.id);
     seenFilenames.add(item.filename);
     seenContentImageIds.add(item.contentImageId);
+    if (existingOnly && !EXISTING_ONLY_ITEM_IDS.has(item.id)) {
+      errors.push(`unexpected 2026-09-05 item id: ${item.id}`);
+    }
     if (!/^[a-f0-9]{64}$/.test(String(item.sha256))) {
       errors.push(`item ${item.id}.sha256 must be a lowercase SHA256 hex digest`);
     }
@@ -283,6 +301,11 @@ export async function createEnvironmentMediaBatchPlan({
     }
 
     if (matchingActive.length === 0) {
+      if (manifest.reuseExistingOnly === true) {
+        conflicts.push({ kind: "existing-only-media-missing", sourceItemId: sourceFile.id });
+        items.push(toPlanItem(sourceFile, { action: "conflict" }));
+        continue;
+      }
       items.push(
         toPlanItem(sourceFile, {
           action: "upload",

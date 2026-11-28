@@ -88,6 +88,21 @@ globalThis.fetch = async (url, options = {}) => {
 try {
   const manifest = createFixtureManifest(sourceDir);
   assert.equal(validateEnvironmentMediaSourceManifest(manifest), true);
+  const pageBindManifest = JSON.parse(readFileSync(resolve(
+    dirname(fileURLToPath(import.meta.url)),
+    "../../../../docs/media-source-manifests/environment-2026-09-05-page-bind.json",
+  ), "utf8"));
+  assert.equal(validateEnvironmentMediaSourceManifest(pageBindManifest), true);
+  assert.deepEqual(
+    pageBindManifest.items.map((item) => item.targetRoomId),
+    [
+      "environment-room-common-living",
+      "environment-room-care-medical",
+      "environment-room-nursery-newborn",
+      "environment-room-nursery-newborn",
+      "environment-room-nursery-newborn",
+    ],
+  );
 
   assert.throws(
     () => validateEnvironmentMediaSourceFiles({ manifest }),
@@ -134,6 +149,33 @@ try {
   await cleanup();
   await seedEnvironmentContentJson();
   const beforeDryRun = await countAllTables();
+  const existingOnlyFixture = {
+    ...manifest,
+    items: manifest.items.slice(0, 5).map((item, index) => ({
+      ...item,
+      contentImageId: pageBindManifest.items[index].contentImageId,
+      id: pageBindManifest.items[index].id,
+    })),
+    reuseExistingOnly: true,
+    sourceBatchId: pageBindManifest.sourceBatchId,
+  };
+  const missingExistingPlan = await createEnvironmentMediaBatchPlan({
+    client: prisma, manifest: existingOnlyFixture, sourceDir,
+  });
+  assert.equal(missingExistingPlan.summary.objectsToUpload, 0);
+  assert.equal(missingExistingPlan.conflicts.filter((conflict) =>
+    conflict.kind === "existing-only-media-missing").length, 5);
+  await assert.rejects(
+    () => runEnvironmentMediaBatchImport({
+      apply: true,
+      client: prisma,
+      manifest: existingOnlyFixture,
+      runtimeContext: assertEnvironmentMediaBatchRuntime(),
+      sourceDir,
+    }),
+    EnvironmentMediaBatchImportError,
+  );
+  assert.deepEqual(await countAllTables(), beforeDryRun);
   const dryRun = await runEnvironmentMediaBatchImport({
     client: prisma,
     manifest,
@@ -297,6 +339,68 @@ try {
   );
   assertNoDisallowedMutation(beforeApply, await countAllTables());
   assertNoSecretLikeOutput(secondApply);
+
+  const existingMediaIds = [];
+  for (const [index, item] of existingOnlyFixture.items.entries()) {
+    const media = await prisma.mediaAsset.findFirst({
+      where: { checksum: item.sha256, deleted_at: null, status: "active" },
+    });
+    assert.ok(media, `fixture media ${item.id} must exist`);
+    existingMediaIds.push(media.id);
+    await prisma.mediaAsset.update({
+      where: { id: media.id },
+      data: {
+        metadata_json: {
+          ...media.metadata_json,
+          environmentMediaBatch: {
+            ...media.metadata_json.environmentMediaBatch,
+            sourceBatchId: existingOnlyFixture.sourceBatchId,
+            sourceItemId: existingOnlyFixture.items[index].id,
+          },
+        },
+      },
+    });
+  }
+  const pageBeforeBind = await prisma.fixedPage.findUnique({ where: { id: ENVIRONMENT_PAGE_ID } });
+  const contentWithoutFive = structuredClone(pageBeforeBind.content_json);
+  for (const section of contentWithoutFive.sections) {
+    for (const room of section.rooms) {
+      room.images = room.images.filter((image) => !existingMediaIds.includes(image.imageId));
+    }
+  }
+  await prisma.fixedPage.update({
+    where: { id: ENVIRONMENT_PAGE_ID },
+    data: { content_json: contentWithoutFive },
+  });
+  const existingOnlyPlan = await createEnvironmentMediaBatchPlan({
+    client: prisma, manifest: existingOnlyFixture, sourceDir,
+  });
+  assert.equal(existingOnlyPlan.conflicts.length, 0);
+  assert.equal(existingOnlyPlan.summary.assetsToReuse, 5);
+  assert.equal(existingOnlyPlan.summary.objectsToUpload, 0);
+  assert.equal(existingOnlyPlan.summary.contentJsonReferencesToAppend, 5);
+  const beforeExistingOnlyApply = await countAllTables();
+  const putCountBeforeExistingOnlyApply = putObjectKeys.length;
+  const existingOnlyApply = await runEnvironmentMediaBatchImport({
+    apply: true,
+    client: prisma,
+    manifest: existingOnlyFixture,
+    runtimeContext: assertEnvironmentMediaBatchRuntime(),
+    sourceDir,
+  });
+  assert.equal(existingOnlyApply.applyResult.uploadedCount, 0);
+  assert.equal(existingOnlyApply.applyResult.contentJsonReferencesAppended, 5);
+  assert.equal(putObjectKeys.length, putCountBeforeExistingOnlyApply);
+  assert.deepEqual(await countAllTables(), beforeExistingOnlyApply);
+  const existingOnlyRepeat = await runEnvironmentMediaBatchImport({
+    apply: true,
+    client: prisma,
+    manifest: existingOnlyFixture,
+    runtimeContext: assertEnvironmentMediaBatchRuntime(),
+    sourceDir,
+  });
+  assert.equal(existingOnlyRepeat.applyResult.contentJsonReferencesAppended, 0);
+  assert.deepEqual(await countAllTables(), beforeExistingOnlyApply);
 
   console.info("Environment media batch verification passed");
 } finally {
