@@ -9,7 +9,8 @@ import {
 import { loginWithWechat, refreshCurrentUser } from "../../utils/session/auth";
 import { configureVisualQaAdapter } from "../../utils/visual-qa/adapter";
 import { decodeRouteParam, isTimelineSinglePage, setNativeShareMenu, sharePath, shareQuery, unavailableFriendShare } from "../../utils/native-share";
-import { displayImageUrl, originalImageUrl, previewOriginalImage } from "../../utils/miniapp-image";
+import { displayImageUrl, originalImageUrl } from "../../utils/miniapp-image";
+import { previewOriginalImage } from "../../utils/miniapp-preview";
 
 interface DetailOptions {
   id?: string;

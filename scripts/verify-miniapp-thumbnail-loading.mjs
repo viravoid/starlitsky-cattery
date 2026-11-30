@@ -7,7 +7,8 @@ import ts from "typescript";
 
 const miniapp = fileURLToPath(new URL("../apps/miniapp/", import.meta.url));
 const calls = [];
-const image = load("utils/miniapp-image.ts", {}, { wx: { previewImage: (input) => calls.push(input) } });
+const image = load("utils/miniapp-image.ts", {});
+const preview = load("utils/miniapp-preview.ts", {}, { wx: { previewImage: (input) => calls.push(input) } });
 const sourceUrl = "https://cos.example/original.jpg?signature=source";
 const thumbnailUrl = "https://cos.example/thumb.jpg?signature=thumbnail";
 const media = { id: "photo-1", kind: "image", usage: "cover", sortOrder: 0, sourceUrl, thumbnailUrl, width: 4000, height: 3000 };
@@ -15,7 +16,7 @@ const media = { id: "photo-1", kind: "image", usage: "cover", sortOrder: 0, sour
 assert.equal(image.displayImageUrl(media), thumbnailUrl);
 assert.equal(image.displayImageUrl({ ...media, thumbnailUrl: null }), "");
 assert.equal(image.displayImageUrl({ ...media, thumbnailUrl: `${sourceUrl}&different=1` }), "");
-image.previewOriginalImage(sourceUrl);
+preview.previewOriginalImage(sourceUrl);
 assert.deepEqual(JSON.parse(JSON.stringify(calls)), [{ current: sourceUrl, urls: [sourceUrl] }]);
 
 const cat = load("utils/cat-presentation.ts", { "./miniapp-image": image });

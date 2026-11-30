@@ -15,7 +15,8 @@ import {
   type ExistingPostImage,
   type SelectedPostImage,
 } from "../../utils/community-post-images";
-import { displayImageUrl, originalImageUrl, previewOriginalImage } from "../../utils/miniapp-image";
+import { displayImageUrl, originalImageUrl } from "../../utils/miniapp-image";
+import { previewOriginalImage } from "../../utils/miniapp-preview";
 
 interface PostCard {
   author: string;

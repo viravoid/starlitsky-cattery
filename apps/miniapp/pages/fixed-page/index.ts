@@ -6,7 +6,7 @@ import {
   normalizeFixedPageView,
   type FixedPageViewData,
 } from "../../utils/fixed-page-content";
-import { previewOriginalImage } from "../../utils/miniapp-image";
+import { previewOriginalImage } from "../../utils/miniapp-preview";
 
 interface FixedPageOptions {
   slug?: string;

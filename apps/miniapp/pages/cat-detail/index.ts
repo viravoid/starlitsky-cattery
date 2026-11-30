@@ -1,7 +1,8 @@
 import type { CatData } from "@starlitsky/shared";
 import { getPublicCat } from "../../utils/public-content/index";
 import { resolveCatDetailFrames, type ImageFrameMode } from "../../utils/cat-presentation";
-import { originalImageUrl, previewOriginalImage } from "../../utils/miniapp-image";
+import { originalImageUrl } from "../../utils/miniapp-image";
+import { previewOriginalImage } from "../../utils/miniapp-preview";
 import { decodeRouteParam, isTimelineSinglePage, setNativeShareMenu, sharePath, shareQuery, unavailableFriendShare } from "../../utils/native-share";
 
 interface DetailOptions {

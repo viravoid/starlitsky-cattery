@@ -3,7 +3,8 @@ import { listCommunityPosts, toggleCommunityPostLike } from "../../utils/public-
 import { getSessionState } from "../../store/session/index";
 import { loginWithWechat, logout, refreshCurrentUser } from "../../utils/session/auth";
 import { setNativeShareMenu } from "../../utils/native-share";
-import { displayImageUrl, originalImageUrl, previewOriginalImage } from "../../utils/miniapp-image";
+import { displayImageUrl, originalImageUrl } from "../../utils/miniapp-image";
+import { previewOriginalImage } from "../../utils/miniapp-preview";
 
 interface CategoryTab {
   key: "" | CommunityPostCategory;

@@ -1,7 +1,8 @@
 import type { CommunityPostData } from "@starlitsky/shared";
 import { listCommunityPosts, toggleCommunityPostLike } from "../../utils/public-content/index";
 import { loginWithWechat, refreshCurrentUser } from "../../utils/session/auth";
-import { displayImageUrl, originalImageUrl, previewOriginalImage } from "../../utils/miniapp-image";
+import { displayImageUrl, originalImageUrl } from "../../utils/miniapp-image";
+import { previewOriginalImage } from "../../utils/miniapp-preview";
 
 interface LinkedOptions {
   catId?: string;

@@ -6,7 +6,8 @@ import {
   type PublicCatCard,
 } from "../../utils/public-cat-card";
 import { setNativeShareMenu } from "../../utils/native-share";
-import { displayImageUrl, originalImageUrl, previewOriginalImage } from "../../utils/miniapp-image";
+import { displayImageUrl, originalImageUrl } from "../../utils/miniapp-image";
+import { previewOriginalImage } from "../../utils/miniapp-preview";
 
 interface HomeEntry {
   desc: string;

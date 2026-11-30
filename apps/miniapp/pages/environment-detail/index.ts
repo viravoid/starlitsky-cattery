@@ -7,7 +7,7 @@ import {
   normalizeFixedPageView,
   type EnvironmentSectionView,
 } from "../../utils/fixed-page-content";
-import { previewOriginalImage } from "../../utils/miniapp-image";
+import { previewOriginalImage } from "../../utils/miniapp-preview";
 
 interface EnvironmentDetailOptions {
   sectionId?: string;
