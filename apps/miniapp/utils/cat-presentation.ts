@@ -1,4 +1,5 @@
 import type { CatData, CatMediaAssetData } from "@starlitsky/shared";
+import { displayImageUrl } from "./miniapp-image";
 
 export type CatPresentationEntry = "listCard" | "breedingPlanCard" | "communityProfile";
 export type ImageFrameMode = "aspectFill" | "aspectFit";
@@ -102,8 +103,7 @@ export function resolveCatDetailFrames(cat: CatData): ImageFrameView[] {
           ? normalizeLegacyPresentation(legacyCoverPresentations?.detailHero)
           : null);
       return toLegacyFrame(item, 4 / 5, legacy ?? fallbackLegacy("breedingPlanCard"));
-    })
-    .filter((item): item is ImageFrameView => Boolean(item.url));
+    });
 }
 
 export function firstCatImageUrl(cat: CatData) {
@@ -116,7 +116,7 @@ function toOriginalFrame(media: CatMediaAssetData, aspectRatio: number): ImageFr
     id: media.id,
     mode: "aspectFit",
     style: "",
-    url: media.sourceUrl || media.thumbnailUrl || "",
+    url: displayImageUrl(media),
   };
 }
 
@@ -154,7 +154,7 @@ function toCropFrame(
       `left:${round(leftPercent)}%`,
       `top:${round(topPercent)}%`,
     ].join(";"),
-    url: media.sourceUrl || media.thumbnailUrl || "",
+    url: displayImageUrl(media),
   };
 }
 
@@ -195,7 +195,7 @@ function toLegacyFrame(
       `left:${round(leftPercent)}%`,
       `top:${round(topPercent)}%`,
     ].join(";"),
-    url: media.sourceUrl || media.thumbnailUrl || "",
+    url: displayImageUrl(media),
   };
 }
 
@@ -205,13 +205,13 @@ function toCoverFrame(media: CatMediaAssetData, aspectRatio: number): ImageFrame
     id: media.id,
     mode: "aspectFill",
     style: "",
-    url: media.sourceUrl || media.thumbnailUrl || "",
+    url: displayImageUrl(media),
   };
 }
 
 function sortedImageMedia(mediaAssets: CatMediaAssetData[] = []) {
   return mediaAssets
-    .filter((item) => item.kind === "image" && (item.sourceUrl || item.thumbnailUrl))
+    .filter((item) => item.kind === "image")
     .sort((left, right) => left.sortOrder - right.sortOrder || left.id.localeCompare(right.id));
 }
 

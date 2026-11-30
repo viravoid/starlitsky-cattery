@@ -1232,6 +1232,8 @@ module.exports = { normalizeFixedPageView };`,
     resolveCatFrame: () => null,
     resolveFixedPageFocalFrame: photoPresentation.resolveFixedPageFocalFrame,
     getFixedPageMediaUrl: () => "",
+    originalImageUrl: (media) => media?.sourceUrl || "",
+    displayImageUrl: (media) => media?.thumbnailUrl || "",
     mapFixedPageMedia: () => ({ coverMedia: null, galleryMedia: [], previewMedia: [] }),
   };
   sandbox.exports = sandbox.module.exports;
@@ -1281,7 +1283,7 @@ module.exports = { normalizeRatingGroups };`,
 }
 
 function evaluateCatPresentationModule(sourceText) {
-  const compiled = ts.transpileModule(sourceText, {
+  const compiled = ts.transpileModule(sourceText.replace(/^import[^\n]*\n/gm, ""), {
     compilerOptions: {
       module: ts.ModuleKind.CommonJS,
       target: ts.ScriptTarget.ES2022,
@@ -1292,6 +1294,7 @@ function evaluateCatPresentationModule(sourceText) {
   const sandbox = {
     module: { exports: {} },
     exports: {},
+    displayImageUrl: (media) => media?.thumbnailUrl || "",
   };
   sandbox.exports = sandbox.module.exports;
   vm.runInNewContext(compiled, sandbox, { filename: "cat-presentation.ts" });

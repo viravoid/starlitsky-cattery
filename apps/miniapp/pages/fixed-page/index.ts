@@ -6,6 +6,7 @@ import {
   normalizeFixedPageView,
   type FixedPageViewData,
 } from "../../utils/fixed-page-content";
+import { previewOriginalImage } from "../../utils/miniapp-image";
 
 interface FixedPageOptions {
   slug?: string;
@@ -113,8 +114,7 @@ Page({
 
   previewPageImage(this: FixedPageInstance, event: TapEvent) {
     const current = event.currentTarget.dataset.url;
-    if (!current || this.data.previewUrls.length === 0) return;
-    wx.previewImage({ current, urls: this.data.previewUrls });
+    previewOriginalImage(current);
   },
 
   copyAccount(event: TapEvent) {

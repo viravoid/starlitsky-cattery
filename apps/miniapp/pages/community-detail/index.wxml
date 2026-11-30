@@ -27,9 +27,10 @@
         wx:for="{{images}}"
         wx:key="id"
         class="gallery-image"
-        src="{{item.url}}"
+        src="{{item.url || '../../assets/placeholder-cat.png'}}"
+        lazy-load="{{true}}"
         mode="widthFix"
-        data-url="{{item.url}}"
+        data-url="{{item.originalUrl}}"
         bindtap="previewImage"
       />
     </view>

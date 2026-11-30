@@ -7,6 +7,7 @@ import {
   normalizeFixedPageView,
   type EnvironmentSectionView,
 } from "../../utils/fixed-page-content";
+import { previewOriginalImage } from "../../utils/miniapp-image";
 
 interface EnvironmentDetailOptions {
   sectionId?: string;
@@ -114,7 +115,7 @@ Page({
         throw new Error("未找到公开的环境分区");
       }
 
-      const previewUrls = section.rooms.flatMap((room) => room.images.map((image) => image.url));
+      const previewUrls = section.rooms.flatMap((room) => room.images.map((image) => image.originalUrl));
       this.setData({
         error: "",
         isLoading: false,
@@ -147,8 +148,7 @@ Page({
 
   previewImage(this: EnvironmentDetailPage, event: TapEvent) {
     const current = event.currentTarget.dataset.url;
-    if (!current || this.data.previewUrls.length === 0) return;
-    wx.previewImage({ current, urls: this.data.previewUrls });
+    previewOriginalImage(current);
   },
 });
 

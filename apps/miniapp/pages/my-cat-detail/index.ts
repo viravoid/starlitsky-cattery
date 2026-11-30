@@ -1,6 +1,7 @@
 import type { CommunityPostData, MyCatData } from "@starlitsky/shared";
 import { getMyCat } from "../../utils/public-content/index";
 import { refreshCurrentUser } from "../../utils/session/auth";
+import { displayImageUrl, originalImageUrl, previewOriginalImage } from "../../utils/miniapp-image";
 
 interface DetailOptions {
   id?: string;
@@ -132,7 +133,7 @@ Page({
     const imageIndex = Number(event.currentTarget.dataset.imageIndex || 0);
     const post = this.data.timelinePosts[postIndex];
     if (!post || post.previewUrls.length === 0) return;
-    wx.previewImage({ current: post.previewUrls[imageIndex] || post.previewUrls[0], urls: post.previewUrls });
+    previewOriginalImage(post.previewUrls[imageIndex] || "");
   },
 
   openPublicCats() {
@@ -147,7 +148,7 @@ function toDetailView(cat: MyCatData): Partial<MyCatDetailData> {
     color: cat.color || "颜色待补充",
     gender: genderLabel(cat.gender),
     genderClass: cat.gender === "female" ? "gender-pill female" : "gender-pill male",
-    imageUrl: cover?.thumbnailUrl || cover?.sourceUrl || "",
+    imageUrl: displayImageUrl(cover),
     litterName: cat.litter?.name || "暂无窝次信息",
     name: cat.name,
     personality: cat.personality || "性格记录待补充",
@@ -165,9 +166,10 @@ function toTimelineCard(post: CommunityPostData): TimelineCard {
     .slice(0, 9)
     .map((item) => ({
       id: item.id,
-      url: item.sourceUrl || item.thumbnailUrl || "",
+      url: displayImageUrl(item),
+      originalUrl: originalImageUrl(item),
     }))
-    .filter((item) => item.url);
+    .filter((item) => item.originalUrl);
   return {
     author: post.authorName || "星月猫友",
     category: categoryLabel(post.category),
@@ -183,7 +185,7 @@ function toTimelineCard(post: CommunityPostData): TimelineCard {
     likedByMe: post.likedByMe,
     linkedCats: post.cats.map((cat) => ({ id: cat.id, name: cat.name })),
     linkedLitters: post.litters.map((litter) => ({ id: litter.id, name: litter.name })),
-    previewUrls: images.map((image) => image.url),
+    previewUrls: images.map((image) => image.originalUrl),
     roleClass: roleClass(post.authorRole),
     roleLabel: roleLabel(post.authorRole),
   };

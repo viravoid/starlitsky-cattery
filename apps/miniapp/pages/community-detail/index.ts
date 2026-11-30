@@ -9,6 +9,7 @@ import {
 import { loginWithWechat, refreshCurrentUser } from "../../utils/session/auth";
 import { configureVisualQaAdapter } from "../../utils/visual-qa/adapter";
 import { decodeRouteParam, isTimelineSinglePage, setNativeShareMenu, sharePath, shareQuery, unavailableFriendShare } from "../../utils/native-share";
+import { displayImageUrl, originalImageUrl, previewOriginalImage } from "../../utils/miniapp-image";
 
 interface DetailOptions {
   id?: string;
@@ -20,6 +21,7 @@ interface DetailImage {
   id: string;
   title: string;
   url: string;
+  originalUrl: string;
 }
 
 interface CommunityDetailData {
@@ -193,8 +195,7 @@ Page({
 
   previewImage(this: CommunityDetailPage, event: TapEvent) {
     const url = event.currentTarget.dataset.url;
-    if (!url || this.data.previewUrls.length === 0) return;
-    wx.previewImage({ current: url, urls: this.data.previewUrls });
+    previewOriginalImage(url);
   },
 
   scrollToComments() {
@@ -290,13 +291,14 @@ function toDetailView(post: CommunityPostData) {
   const images = post.mediaAssets
     .filter((item) => item.kind === "image")
     .map((item) => {
-      const url = item.sourceUrl || item.thumbnailUrl || "";
-      if (!url) return null;
+      const url = displayImageUrl(item);
+      if (!originalImageUrl(item)) return null;
       return {
         altText: item.altText || item.title || "",
         id: item.id,
         title: item.title || "",
         url,
+        originalUrl: originalImageUrl(item),
       };
     })
     .filter((item): item is DetailImage => Boolean(item));
@@ -321,7 +323,7 @@ function toDetailView(post: CommunityPostData) {
     likeActionLabel: `${post.likeCount} 个爪印`,
     meta: `${post.commentCount} 条评论 · ${post.likeCount} 个喜欢`,
     pinned: post.pinned,
-    previewUrls: images.map((item) => item.url),
+    previewUrls: images.map((item) => item.originalUrl),
     reviewNotice: post.visibility === "hidden"
       ? "动态正在审核。审核通过后会出现在猫友圈；已关联猫咪的动态也会出现在猫咪页面，届时可点赞、评论。"
       : post.visibility === "archived"
