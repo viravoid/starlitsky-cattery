@@ -71,7 +71,8 @@ try {
   assert.equal(signedPut.upload.method, "PUT", "upload presign should still use PUT");
   assert.equal(signedPutUrl.host, NEW_STORAGE_HOST, "new upload presign should use the new bucket");
   assert.equal(signedPutUrl.pathname, `/${encodePath(MANAGED_OBJECT_KEY)}`);
-  assert.equal(signedPutUrl.searchParams.get("X-Amz-SignedHeaders"), "content-type;host");
+  assert.equal(signedPutUrl.searchParams.get("X-Amz-SignedHeaders"), "content-type;host;x-cos-forbid-overwrite");
+  assert.equal(signedPut.upload.headers["x-cos-forbid-overwrite"], "true");
   assert.equal(
     signedPut.upload.url.includes(SECRET),
     false,
