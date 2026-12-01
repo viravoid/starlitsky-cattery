@@ -5,6 +5,16 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
+import sharp from "sharp";
+
+async function waitForReadyVariants(mediaId) {
+  for (let attempt = 0; attempt < 250; attempt += 1) {
+    if ((await prisma.mediaVariant.count({ where: { media_id: mediaId, status: "ready" } })) === 2) return;
+    await new Promise((resolveWait) => setTimeout(resolveWait, 20));
+  }
+  const variants = await prisma.mediaVariant.findMany({ where: { media_id: mediaId } });
+  assert.fail(`Avatar variants did not become ready: ${JSON.stringify(variants.map(({ status, error_code }) => ({ status, error_code })))}`);
+}
 
 process.env.DATABASE_URL = "file:parent-application-verify.db";
 
@@ -20,6 +30,7 @@ const { verifyParentPhoneCode } = await import("./parent-phone-verification-serv
 const { updateMyProfile, uploadMyAvatar } = await import("./my-profile-service.mjs");
 const { setObjectStorageTestClient } = await import("./object-storage-service.mjs");
 const { config: runtimeConfig } = await import("../config/env.mjs");
+const validAvatarBase64 = (await sharp({ create: { width: 1, height: 1, channels: 4, background: "#b57a4a" } }).png().toBuffer()).toString("base64");
 
 const savedNodeEnv = process.env.NODE_ENV;
 const savedPhoneFlag = process.env.WECHAT_PHONE_VERIFICATION_ENABLED;
@@ -120,30 +131,37 @@ Object.assign(runtimeConfig.storage, {
   forcePathStyle: true,
 });
 let storedAvatar = null;
+const avatarObjects = new Map();
 setObjectStorageTestClient({
   async putObject(input) {
-    storedAvatar = input;
+    if (avatarObjects.has(input.objectKey)) throw new Error("object_already_exists");
+    avatarObjects.set(input.objectKey, { exists: true, body: input.body, contentLength: input.body.length, contentType: input.contentType });
+    if (input.objectKey.startsWith(`avatars/${profileUser.id}/`)) storedAvatar = input;
     return { written: true };
   },
+  headObject({ objectKey }) { return avatarObjects.get(objectKey) ?? { exists: false }; },
+  getObject({ objectKey }) { return avatarObjects.get(objectKey) ?? { exists: false }; },
 });
 const uploadedAvatar = await uploadMyAvatar(profileUser.id, {
   mimeType: "image/png",
-  dataBase64:
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9l8WQAAAAASUVORK5CYII=",
+  dataBase64: validAvatarBase64,
 });
 assert.equal(storedAvatar?.contentType, "image/png");
 assert.equal(storedAvatar?.body.length > 0, true);
 assert.equal(uploadedAvatar.avatarUrl.startsWith("https://media.example.test/avatars/"), true);
+const cosAvatarMedia = await prisma.mediaAsset.findFirst({ where: { source_url: { contains: "https://media.example.test/avatars/" } }, orderBy: { created_at: "desc" } });
+await waitForReadyVariants(cosAvatarMedia.id);
 const localAvatarDir = mkdtempSync(join(tmpdir(), "starlitsky-avatar-verify-"));
 runtimeConfig.avatar.localStorageDir = localAvatarDir;
 runtimeConfig.avatar.publicBaseUrl = "https://trial.example.test/trial-media/avatars/";
 const localAvatar = await uploadMyAvatar(profileUser.id, {
   mimeType: "image/png",
-  dataBase64:
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9l8WQAAAAASUVORK5CYII=",
+  dataBase64: validAvatarBase64,
 });
 assert.equal(localAvatar.avatarUrl.startsWith(runtimeConfig.avatar.publicBaseUrl), true);
 assert.equal(existsSync(join(localAvatarDir, localAvatar.avatarUrl.split("/").at(-1))), true);
+const localAvatarMedia = await prisma.mediaAsset.findFirst({ where: { source_url: { contains: "https://trial.example.test/trial-media/avatars/" } }, orderBy: { created_at: "desc" } });
+await waitForReadyVariants(localAvatarMedia.id);
 rmSync(localAvatarDir, { recursive: true, force: true });
 runtimeConfig.avatar.localStorageDir = "";
 runtimeConfig.avatar.publicBaseUrl = "";

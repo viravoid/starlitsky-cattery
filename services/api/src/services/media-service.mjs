@@ -40,6 +40,7 @@ const BINDING_CREATE_FIELDS = ["ownerType", "ownerId", "usage", "sortOrder", "vi
 const BINDING_UPDATE_FIELDS = ["usage", "sortOrder", "visibility"];
 
 const MEDIA_INCLUDE = {
+  variants: { orderBy: [{ name: "asc" }, { created_at: "desc" }] },
   bindings: {
     where: { deleted_at: null },
     orderBy: [{ sort_order: "asc" }, { created_at: "desc" }, { id: "asc" }],
@@ -646,6 +647,20 @@ function toMediaDto(media) {
     checksum: media.checksum,
     status: media.status,
     metadataJson: media.metadata_json,
+    variants: media.variants ? media.variants.map((variant) => ({
+      name: variant.name,
+      sourceChecksum: variant.source_checksum,
+      status: variant.status,
+      objectKey: variant.object_key,
+      mimeType: variant.mime_type,
+      sizeBytes: variant.size_bytes,
+      width: variant.width,
+      height: variant.height,
+      checksum: variant.checksum,
+      attempts: variant.attempts,
+      errorCode: variant.error_code,
+      processedAt: toIsoString(variant.processed_at),
+    })) : [],
     createdAt: toIsoString(media.created_at),
     updatedAt: toIsoString(media.updated_at),
     deletedAt: toIsoString(media.deleted_at),

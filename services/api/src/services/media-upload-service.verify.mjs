@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import sharp from "sharp";
 
 process.env.DATABASE_URL = "file:media-upload-integrity-verify.db";
 process.env.STORAGE_PROVIDER = "s3";
@@ -25,10 +26,16 @@ const { completeMediaUpload, expireStalePendingImageUploads, requestImageUpload 
 const { createPendingMediaUploadMaintenance } =
   await import("./media-upload-maintenance-service.mjs");
 const { setObjectStorageTestClient } = await import("./object-storage-service.mjs");
+const { inspectImage, renderImageVariant, retryImageVariants, sha256 } = await import("./image-variant-service.mjs");
 
 const RUN_PREFIX = "verify-media-upload";
 const objectMetadata = new Map();
+const fixturePng = await sharp({ create: { width: 1, height: 1, channels: 4, background: { r: 120, g: 80, b: 40, alpha: 1 } } }).png().toBuffer();
+const fixtureJpeg = await sharp(fixturePng).jpeg().toBuffer();
+const fixtureWebp = await sharp(fixturePng).webp().toBuffer();
+let failNextVariantPut = false;
 const deletedObjectKeys = [];
+const variantPutKeys = [];
 const headRequests = [];
 const silentLogger = {
   info() {},
@@ -39,6 +46,24 @@ setObjectStorageTestClient({
   headObject({ bucket, objectKey }) {
     headRequests.push({ bucket, objectKey });
     return objectMetadata.get(objectKey) ?? { exists: false };
+  },
+  getObject({ objectKey }) {
+    const record = objectMetadata.get(objectKey);
+    if (!record?.exists) return { exists: false };
+    const mime = record.contentType?.split(";")[0];
+    const fixture = mime === "image/jpeg" ? fixtureJpeg : mime === "image/webp" ? fixtureWebp : fixturePng;
+    const body = record.body ?? Buffer.concat([fixture, Buffer.alloc(Math.max(0, record.contentLength - fixture.length))]);
+    return { exists: true, body, contentLength: body.length, contentType: record.contentType };
+  },
+  putObject({ objectKey, body, contentType }) {
+    if (failNextVariantPut && objectKey.includes("card-v1")) {
+      failNextVariantPut = false;
+      throw new Error("transient_variant_write_failure");
+    }
+    if (objectMetadata.has(objectKey)) throw new Error("object_already_exists");
+    variantPutKeys.push(objectKey);
+    objectMetadata.set(objectKey, { exists: true, body, contentLength: body.length, contentType });
+    return { written: true };
   },
   deleteObject({ objectKey }) {
     deletedObjectKeys.push(objectKey);
@@ -256,14 +281,14 @@ try {
   const goodUpload = await requestImageUpload({
     bindingVisibility: "hidden",
     fileName: "good.jpg",
-    height: 800,
+    height: 1,
     mimeType: "image/jpeg",
     ownerId: cat.id,
     ownerType: "cat",
-    sizeBytes: 128,
+    sizeBytes: 512,
     sortOrder: 7,
     usage: "cover",
-    width: 1200,
+    width: 1,
   });
   assert.equal(
     goodUpload.media.metadataJson?.upload?.bucket,
@@ -277,14 +302,14 @@ try {
   );
   objectMetadata.set(goodUpload.objectKey, {
     exists: true,
-    contentLength: 128,
+    contentLength: 512,
     contentType: "image/jpeg; charset=binary",
     etag: '"verify-good"',
   });
   const completed = await completeMediaUpload(goodUpload.media.id, {
-    height: 800,
-    sizeBytes: 128,
-    width: 1200,
+    height: 1,
+    sizeBytes: 512,
+    width: 1,
   });
   assert.deepEqual(
     headRequests.find((request) => request.objectKey === goodUpload.objectKey),
@@ -292,10 +317,10 @@ try {
     "upload completion HEAD must use the server-recorded primary bucket",
   );
   assert.equal(completed.status, "active", "verified upload should become active");
-  assert.equal(completed.sizeBytes, 128, "verified upload should store actual size");
+  assert.equal(completed.sizeBytes, 512, "verified upload should store actual size");
   assert.deepEqual(
     [completed.width, completed.height],
-    [1200, 800],
+    [1, 1],
     "completed upload should preserve the browser-reported image dimensions",
   );
   assert.equal(completed.bindings[0]?.sortOrder, 7, "upload should preserve initial binding order");
@@ -309,12 +334,17 @@ try {
     "image/jpeg",
     "verified upload should persist HEAD content type",
   );
-  const repeated = await completeMediaUpload(goodUpload.media.id, { sizeBytes: 128 });
+  const repeated = await completeMediaUpload(goodUpload.media.id, { sizeBytes: 512 });
   assert.equal(repeated.id, completed.id, "repeat completion should be idempotent");
   await assert.rejects(
     () => completeMediaUpload(goodUpload.media.id, { sizeBytes: 129 }),
     (error) => error?.statusCode === 400,
     "completed upload retry cannot mutate stored metadata",
+  );
+  await assert.rejects(
+    () => completeMediaUpload(goodUpload.media.id, { checksum: "0".repeat(64) }),
+    (error) => error?.statusCode === 400,
+    "repeat completion cannot change the verified checksum",
   );
 
   const raceUpload = await requestImageUpload({
@@ -346,15 +376,15 @@ try {
     mimeType: "image/png",
     ownerId: fixedPage.id,
     ownerType: "fixed_page",
-    sizeBytes: 64,
+    sizeBytes: 128,
     usage: "gallery",
   });
   objectMetadata.set(fixedPageUpload.objectKey, {
     exists: true,
-    contentLength: 64,
+    contentLength: 128,
     contentType: "image/png",
   });
-  const fixedPageCompleted = await completeMediaUpload(fixedPageUpload.media.id, { sizeBytes: 64 });
+  const fixedPageCompleted = await completeMediaUpload(fixedPageUpload.media.id, { sizeBytes: 128 });
   assert.equal(fixedPageCompleted.status, "active", "fixed-page media path should still complete");
   assert.equal(
     fixedPageCompleted.bindings.some((binding) => binding.ownerId === fixedPage.id),
@@ -523,6 +553,46 @@ try {
     1,
     "non-cover cat gallery media should not be deleted by cover replacement",
   );
+
+  await waitFor(async () => (await prisma.mediaVariant.count({ where: { status: { in: ["pending", "processing"] } } })) === 0, { timeoutMs: 5000 });
+  assert.equal(await prisma.mediaVariant.count({ where: { status: "failed" } }), 0, "valid uploaded images should have both verified variants");
+  assert.equal(await prisma.mediaVariant.count({ where: { status: "ready" } }), 8, "four uploaded images should produce card and display variants");
+
+  const retryUpload = await requestImageUpload({
+    fileName: "retry.jpg", mimeType: "image/jpeg", ownerId: cat.id, ownerType: "cat",
+    sizeBytes: 300, usage: "gallery", bindingVisibility: "hidden",
+  });
+  objectMetadata.set(retryUpload.objectKey, { exists: true, contentLength: 300, contentType: "image/jpeg" });
+  failNextVariantPut = true;
+  await completeMediaUpload(retryUpload.media.id, { sizeBytes: 300 });
+  await waitFor(async () => (await prisma.mediaVariant.count({ where: { media_id: retryUpload.media.id, status: { in: ["pending", "processing"] } } })) === 0, { timeoutMs: 5000 });
+  assert.equal(await prisma.mediaVariant.count({ where: { media_id: retryUpload.media.id, status: "failed" } }), 1, "failed card should be recorded independently");
+  assert.equal((await prisma.mediaAsset.findUnique({ where: { id: retryUpload.media.id } })).status, "active", "variant failure must retain the original");
+  assert.equal((await retryImageVariants(retryUpload.media.id)).queued, true);
+  await waitFor(async () => (await prisma.mediaVariant.count({ where: { media_id: retryUpload.media.id, status: "ready" } })) === 2, { timeoutMs: 5000 });
+  assert.equal(await prisma.mediaVariant.count({ where: { media_id: retryUpload.media.id } }), 2, "retry must not duplicate variant rows");
+
+  const existingUpload = await requestImageUpload({
+    fileName: "existing.jpg", mimeType: "image/jpeg", ownerId: cat.id, ownerType: "cat",
+    sizeBytes: 300, usage: "gallery", bindingVisibility: "hidden",
+  });
+  const existingSource = Buffer.concat([fixtureJpeg, Buffer.alloc(300 - fixtureJpeg.length)]);
+  const sourceChecksum = sha256(existingSource);
+  const existingCard = await renderImageVariant(existingSource, await inspectImage(existingSource, "image/jpeg"), "card-v1");
+  const cardKey = `media/${existingUpload.media.id}/${sourceChecksum}/card-v1.jpg`;
+  const displayKey = `media/${existingUpload.media.id}/${sourceChecksum}/display-v1.jpg`;
+  objectMetadata.set(existingUpload.objectKey, { exists: true, contentLength: 300, contentType: "image/jpeg", body: existingSource });
+  objectMetadata.set(cardKey, { exists: true, contentLength: existingCard.body.length, contentType: existingCard.mime, body: existingCard.body });
+  objectMetadata.set(displayKey, { exists: true, contentLength: 7, contentType: "image/jpeg", body: Buffer.from("corrupt") });
+  await completeMediaUpload(existingUpload.media.id, { sizeBytes: 300 });
+  await waitFor(async () => (await prisma.mediaVariant.count({ where: { media_id: existingUpload.media.id, status: { in: ["pending", "processing"] } } })) === 0, { timeoutMs: 5000 });
+  assert.equal(await prisma.mediaVariant.count({ where: { media_id: existingUpload.media.id, status: "ready" } }), 1, "valid pre-existing object should be reused");
+  assert.equal(await prisma.mediaVariant.count({ where: { media_id: existingUpload.media.id, status: "failed" } }), 1, "corrupt pre-existing object must fail validation");
+  assert.equal(variantPutKeys.includes(cardKey) || variantPutKeys.includes(displayKey), false, "existing immutable keys must never be overwritten");
+  assert.equal(objectMetadata.get(displayKey).body.toString(), "corrupt");
+  objectMetadata.delete(displayKey);
+  await retryImageVariants(existingUpload.media.id);
+  await waitFor(async () => (await prisma.mediaVariant.count({ where: { media_id: existingUpload.media.id, status: "ready" } })) === 2, { timeoutMs: 5000 });
 
   console.info("Media upload integrity verification passed");
 } finally {

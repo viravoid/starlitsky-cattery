@@ -7,6 +7,7 @@ import { badRequest, serviceUnavailable, unauthorized } from "../utils/errors.mj
 import { createPresignedGetUrl, createPresignedPutUpload, putObject } from "./object-storage-service.mjs";
 import { checkCommunityText, requestCommunityImageCheck } from "./community-content-safety.mjs";
 import { toCurrentUserDto } from "./auth-service.mjs";
+import { inspectImage, registerImageVariants, withImageInspectionSlot } from "./image-variant-service.mjs";
 
 const PROFILE_FIELDS = new Set(["nickname", "gender", "city", "contactWechat"]);
 const MAX_AVATAR_BYTES = 700_000;
@@ -52,6 +53,7 @@ export async function uploadMyAvatar(userId, input) {
   if (body.length === 0 || body.length > MAX_AVATAR_BYTES) throw badRequest("Avatar must be at most 700 KB");
   const mimeType = detectImageType(body);
   if (!mimeType || mimeType !== input.mimeType) throw badRequest("Avatar must be a JPEG or PNG image");
+  const imageInfo = await withImageInspectionSlot(() => inspectImage(body, mimeType));
   const existing = await prisma.user.findUnique({
     where: { id: userId }, include: { roles: true, parent_profile: true },
   });
@@ -59,14 +61,22 @@ export async function uploadMyAvatar(userId, input) {
 
   const avatar = await storeAvatar(userId, body, mimeType);
   const traceId = await requestCommunityImageCheck(avatar.checkUrl, existing, { scene: 1 });
-  await prisma.mediaAsset.create({
+  const media = await prisma.mediaAsset.create({
     data: {
       kind: "image",
       source_url: avatar.publicUrl,
       mime_type: mimeType,
       size_bytes: body.length,
+      width: imageInfo.width,
+      height: imageInfo.height,
+      checksum: imageInfo.checksum,
       status: "active",
-      metadata_json: { contentSafety: {
+      metadata_json: { upload: {
+        provider: avatar.provider,
+        bucket: avatar.bucket,
+        objectKey: avatar.objectKey,
+        verifiedAt: new Date().toISOString(),
+      }, contentSafety: {
         purpose: "avatar",
         userId,
         traceId,
@@ -75,6 +85,7 @@ export async function uploadMyAvatar(userId, input) {
       } },
     },
   });
+  await registerImageVariants(media.id, imageInfo.checksum, avatar.bucket, { local: avatar.provider === "local" });
   if (traceId === "development-mock") {
     const user = await prisma.user.update({
       where: { id: userId }, data: { avatar_url: avatar.publicUrl },
@@ -100,13 +111,16 @@ async function storeAvatar(userId, body, mimeType) {
     await writeFile(filePath, body, { flag: "wx", mode: 0o644 });
     await chmod(filePath, 0o644);
     const publicUrl = new URL(fileName, baseUrl).toString();
-    return { publicUrl, checkUrl: publicUrl };
+    return { publicUrl, checkUrl: publicUrl, provider: "local", bucket: "local", objectKey: fileName };
   }
   const upload = createPresignedPutUpload({ objectKey: `avatars/${userId}/${fileName}`, mimeType });
   await putObject({ objectKey: upload.objectKey, body, contentType: mimeType, forbidOverwrite: true });
   return {
     publicUrl: upload.publicUrl,
     checkUrl: createPresignedGetUrl({ bucket: upload.bucket, objectKey: upload.objectKey }).url,
+    provider: upload.provider,
+    bucket: upload.bucket,
+    objectKey: upload.objectKey,
   };
 }
 

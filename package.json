@@ -35,6 +35,7 @@
     "probe:miniapp-review-readonly": "node scripts/probe-miniapp-review-readonly.mjs",
     "verify:miniapp-trial-ready": "node scripts/verify-miniapp-trial-ready.mjs",
     "verify:media-upload": "npm --workspace @starlitsky/api run verify:media-upload",
+    "verify:image-variants": "npm --workspace @starlitsky/api run verify:image-variants",
     "verify:cos-migration": "npm --workspace @starlitsky/api run verify:cos-migration",
     "e2e:cos-browser": "playwright test --config e2e/cos-browser/playwright.config.ts",
     "verify:migration-smoke": "npm --workspace @starlitsky/api run verify:migration-smoke",

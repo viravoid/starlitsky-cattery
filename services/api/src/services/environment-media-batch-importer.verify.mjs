@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
+import sharp from "sharp";
 
 const VERIFY_DATABASE_URL = `file:${resolve(dirname(fileURLToPath(import.meta.url)), "../../prisma/environment-media-batch-verify.db")}`;
 
@@ -59,6 +60,15 @@ setObjectStorageTestClient({
   headObject({ objectKey }) {
     return objectMetadata.get(objectKey) ?? { exists: false };
   },
+  getObject({ objectKey }) {
+    const stored = objectMetadata.get(objectKey);
+    return stored?.body ? { ...stored, body: stored.body } : { exists: false };
+  },
+  putObject({ objectKey, body, contentType }) {
+    if (objectMetadata.has(objectKey)) throw new Error("object_already_exists");
+    objectMetadata.set(objectKey, { exists: true, body, contentLength: body.length, contentType });
+    return { written: true };
+  },
   deleteObject({ objectKey }) {
     deletedObjectKeys.push(objectKey);
     objectMetadata.delete(objectKey);
@@ -77,6 +87,7 @@ globalThis.fetch = async (url, options = {}) => {
   }
   putObjectKeys.push(objectKey);
   objectMetadata.set(objectKey, {
+    body,
     contentLength: body.length,
     contentType: options.headers?.["content-type"] ?? "image/jpeg",
     etag: `"${createHash("md5").update(body).digest("hex")}"`,
@@ -86,7 +97,7 @@ globalThis.fetch = async (url, options = {}) => {
 };
 
 try {
-  const manifest = createFixtureManifest(sourceDir);
+  const manifest = await createFixtureManifest(sourceDir);
   assert.equal(validateEnvironmentMediaSourceManifest(manifest), true);
   const pageBindManifest = JSON.parse(readFileSync(resolve(
     dirname(fileURLToPath(import.meta.url)),
@@ -268,6 +279,7 @@ try {
   assert.equal(applyResult.summary.remoteDeletes, 0);
   assert.equal(await countVisibleMaternityBindingsWithPrefix("legacy-maternity"), 1);
   assert.equal(await countImporterBindings(manifest, "visible"), 10);
+  assert.equal(await prisma.mediaVariant.count({ where: { status: "ready" } }), 20, "all ten imported images need both verified variants");
   assert.deepEqual(await listVisibleMaternitySortOrders(), [110, 120, 130]);
   assert.equal(await countActiveLegacyMaternityAssets(), 1, "old MediaAsset must remain active");
   assert.equal(await countVisibleAboutBindingsOnLegacySharedAsset(), 1);
@@ -412,7 +424,7 @@ try {
   rmSync(sourceDir, { recursive: true, force: true });
 }
 
-function createFixtureManifest(dir) {
+async function createFixtureManifest(dir) {
   const entries = [
     ["P01", "P01-yard-1.jpg", PUBLIC_SLOT, "environment-zone-common", "environment-room-common-garden", 110, 671, 507, 11],
     ["P02", "P02-yard-2.jpg", PUBLIC_SLOT, "environment-zone-common", "environment-room-common-garden", 120, 671, 507, 12],
@@ -425,9 +437,9 @@ function createFixtureManifest(dir) {
     ["P09", "P09-grooming-room.jpg", MEDICAL_SLOT, "environment-zone-care", "environment-room-care-grooming", 120, 1706, 1279, 19],
     ["P10", "P10-isolation-room.jpg", MEDICAL_SLOT, "environment-zone-care", "environment-room-care-isolation", 130, 2048, 1536, 20],
   ];
-  const items = entries.map(
-    ([id, filename, businessSlot, targetSectionId, targetRoomId, sortOrder, width, height, pad]) => {
-      const buffer = createMinimalJpeg({ height, pad, width });
+  const items = await Promise.all(entries.map(
+    async ([id, filename, businessSlot, targetSectionId, targetRoomId, sortOrder, width, height, pad]) => {
+      const buffer = await sharp({ create: { width, height, channels: 3, background: { r: pad, g: 80, b: 120 } } }).jpeg({ quality: 82 }).toBuffer();
       writeFileSync(join(dir, filename), buffer);
       return {
         binaryCommittedToGit: false,
@@ -449,7 +461,7 @@ function createFixtureManifest(dir) {
         width,
       };
     },
-  );
+  ));
   return {
     binaryCommittedToGit: false,
     items,
@@ -458,18 +470,6 @@ function createFixtureManifest(dir) {
     uploadedToCos: false,
     version: 1,
   };
-}
-
-function createMinimalJpeg({ height, pad, width }) {
-  return Buffer.from([
-    0xff, 0xd8,
-    0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x01, 0x00, 0x48, 0x00,
-    0x48, 0x00, 0x00,
-    0xff, 0xc0, 0x00, 0x11, 0x08, (height >> 8) & 0xff, height & 0xff, (width >> 8) & 0xff,
-    width & 0xff, 0x03, 0x01, 0x11, 0x00, 0x02, 0x11, 0x00, 0x03, 0x11, 0x00,
-    0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00, pad,
-    0xff, 0xd9,
-  ]);
 }
 
 function createFakeSqlite3Command(dir) {

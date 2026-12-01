@@ -48,6 +48,14 @@ try {
     headObject({ objectKey }) {
       return objectMetadata.get(objectKey) ?? { exists: false };
     },
+    getObject({ objectKey }) {
+      return objectMetadata.get(objectKey) ?? { exists: false };
+    },
+    putObject({ objectKey, body, contentType }) {
+      if (objectMetadata.has(objectKey)) throw new Error("object_already_exists");
+      objectMetadata.set(objectKey, { exists: true, body, contentLength: body.length, contentType });
+      return { written: true };
+    },
   });
   globalThis.fetch = async (url, options = {}) => {
     if (options.method !== "PUT") {
@@ -58,6 +66,7 @@ try {
     const body = Buffer.from(options.body);
     putObjectKeys.push(objectKey);
     objectMetadata.set(objectKey, {
+      body,
       contentLength: body.length,
       contentType: options.headers?.["content-type"] ?? "image/jpeg",
       etag: `"verify-${body.length}"`,
@@ -734,6 +743,8 @@ async function assertWebDemoManifestMapping() {
     WEB_DEMO_PUBLIC_CONTENT_MANIFEST.catMedia.length,
     "first Demo apply must upload every mapped cat media item",
   );
+  assert.ok(await prisma.mediaVariant.count({ where: { status: "ready" } }), "imported images should generate verified variants");
+  assert.equal(await prisma.mediaVariant.count({ where: { status: "failed" } }), 0, "valid imported images should not leave failed variants");
   await assertWebDemoRowsMatchCanonical();
   await assertWebDemoMediaResolves();
   await assertWebDemoBreedingCatsResolve();
