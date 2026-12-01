@@ -300,6 +300,7 @@ try {
     "verify-media-bucket.s3.ap-shanghai.amazonaws.com",
     "new upload presigns must target the configured primary bucket",
   );
+  assert.equal(goodUpload.upload.headers["if-none-match"], "*", "S3 presigned originals must reject overwrites");
   objectMetadata.set(goodUpload.objectKey, {
     exists: true,
     contentLength: 512,

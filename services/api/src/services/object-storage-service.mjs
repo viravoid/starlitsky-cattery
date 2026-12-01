@@ -22,7 +22,9 @@ export function createPresignedPutUpload({ objectKey, mimeType }) {
   const storage = getStorageConfig();
   const now = new Date();
   const expiresSeconds = Math.min(storage.uploadExpiresSeconds, 3600);
-  const signedHeaders = "content-type;host";
+  const overwriteHeader = storage.provider === "cos" ? "x-cos-forbid-overwrite" : "if-none-match";
+  const overwriteValue = storage.provider === "cos" ? "true" : "*";
+  const signedHeaders = `content-type;host;${overwriteHeader}`;
   const uploadUrl = createPresignedObjectUrl({
     method: "PUT",
     objectKey,
@@ -30,7 +32,7 @@ export function createPresignedPutUpload({ objectKey, mimeType }) {
     now,
     expiresSeconds,
     signedHeaders,
-    canonicalHeaders: (url) => `content-type:${mimeType}\nhost:${url.host}\n`,
+    canonicalHeaders: (url) => `content-type:${mimeType}\nhost:${url.host}\n${overwriteHeader}:${overwriteValue}\n`,
   });
 
   return {
@@ -43,6 +45,7 @@ export function createPresignedPutUpload({ objectKey, mimeType }) {
       url: uploadUrl.toString(),
       headers: {
         "content-type": mimeType,
+        [overwriteHeader]: overwriteValue,
       },
       expiresAt: new Date(now.getTime() + expiresSeconds * 1000).toISOString(),
       expiresInSeconds: expiresSeconds,

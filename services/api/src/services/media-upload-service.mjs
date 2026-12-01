@@ -64,7 +64,13 @@ export async function requestImageUpload(input) {
   }
   await ensureMediaOwnerExists(ownerType, ownerId);
 
-  const objectKey = buildObjectKey({ fileName, mimeType });
+  let objectKey;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const candidate = buildObjectKey({ fileName, mimeType });
+    const existing = await headObject({ objectKey: candidate });
+    if (!existing.exists) { objectKey = candidate; break; }
+  }
+  if (!objectKey) throw badRequest("Could not allocate a new media object key");
   const storageUpload = createPresignedPutUpload({ objectKey, mimeType });
 
   const mediaInput = {
