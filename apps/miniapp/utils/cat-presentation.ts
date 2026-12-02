@@ -1,5 +1,5 @@
 import type { CatData, CatMediaAssetData } from "@starlitsky/shared";
-import { displayImageUrl } from "./miniapp-image";
+import { displayImageUrl } from "./image-url";
 
 export type CatPresentationEntry = "listCard" | "breedingPlanCard" | "communityProfile";
 export type ImageFrameMode = "aspectFill" | "aspectFit";

@@ -1,5 +1,5 @@
 import type { FixedPageMediaAssetData } from "@starlitsky/shared";
-import { displayImageUrl } from "./miniapp-image";
+import { displayImageUrl } from "./image-url";
 
 export const ENVIRONMENT_MEDIA_USAGES = {
   maternity: "environment:maternity",

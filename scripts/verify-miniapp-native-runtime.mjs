@@ -1295,7 +1295,7 @@ function evaluateCatPresentationModule(sourceText) {
     module: { exports: {} },
     exports: {},
     require: (name) => {
-      if (name === "./miniapp-image") return { displayImageUrl: (media) => media?.thumbnailUrl || "" };
+      if (name === "./image-url") return { displayImageUrl: (media) => media?.thumbnailUrl || "" };
       throw new Error(`Unexpected cat-presentation import: ${name}`);
     },
   };

@@ -2,7 +2,7 @@ import type { CatData, FixedPageMediaAssetData } from "@starlitsky/shared";
 import { resolveCatFrame, type ImageFrameMode } from "./cat-presentation";
 import { getFixedPageMediaUrl, mapFixedPageMedia } from "./fixed-page-media";
 import { resolveFixedPageFocalFrame } from "./fixed-page-photo-presentation";
-import { displayImageUrl, originalImageUrl } from "./miniapp-image";
+import { displayImageUrl, originalImageUrl } from "./image-url";
 
 export type FixedPageViewKind =
   | "about"
