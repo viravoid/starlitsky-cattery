@@ -133,7 +133,8 @@ set +a
 npm run build:admin
 assert_old_link
 
-ENV_FILE="$ENV_FILE" BACKUP_DIR="$BACKUP_DIR" bash "$RELEASE_DIR/deploy/production/scripts/backup-sqlite.sh"
+ENV_FILE="$ENV_FILE" BACKUP_DIR="$BACKUP_DIR" RETENTION_DAYS=36500 \
+  bash "$RELEASE_DIR/deploy/production/scripts/backup-sqlite.sh"
 assert_old_link
 run_bun run --cwd services/api db:migrate:deploy
 run_bun run --cwd services/api db:status

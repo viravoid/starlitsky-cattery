@@ -84,6 +84,11 @@ unset FAIL_MIGRATION
 ROOT="$(run_case success 0)"
 [[ "$(readlink -f "$ROOT/app")" == "$ROOT/releases/$NEW" ]]
 awk '
+  /backup/ { backed_up=1 }
+  /db:migrate:deploy/ { if (!backed_up) exit 1; migrated=1 }
+  END { if (!backed_up || !migrated) exit 1 }
+' "$ROOT/actions.log"
+awk '
   /db:migrate:deploy/ { migrated=1 }
   /api switched/ { if (!migrated) exit 1; switched=1 }
   END { if (!migrated || !switched) exit 1 }
