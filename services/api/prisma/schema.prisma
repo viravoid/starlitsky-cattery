@@ -493,11 +493,40 @@ model MediaAsset {
   deleted_at       DateTime?
 
   bindings MediaBinding[]
+  variants MediaVariant[]
 
   @@index([kind])
   @@index([status])
   @@index([created_at])
   @@map("media_assets")
+}
+
+/// Processing state is independent of MediaAsset lifecycle and community moderation.
+model MediaVariant {
+  id              String    @id @default(uuid())
+  media_id        String
+  source_checksum String
+  name            String
+  status          String    @default("pending")
+  object_key      String
+  bucket          String
+  mime_type       String?
+  size_bytes      Int?
+  width           Int?
+  height          Int?
+  checksum        String?
+  attempts        Int       @default(0)
+  error_code      String?
+  processing_at   DateTime?
+  processed_at    DateTime?
+  created_at      DateTime  @default(now())
+  updated_at      DateTime  @updatedAt
+
+  media MediaAsset @relation(fields: [media_id], references: [id], onDelete: Cascade)
+
+  @@unique([media_id, source_checksum, name])
+  @@index([status, processing_at])
+  @@map("media_variants")
 }
 
 /// Polymorphic business binding for cats, litters, posts, and parent profiles.

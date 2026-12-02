@@ -10,6 +10,7 @@ import {
   updateMediaBinding,
 } from "../services/media-service.mjs";
 import { completeMediaUpload, requestImageUpload } from "../services/media-upload-service.mjs";
+import { retryImageVariants } from "../services/image-variant-service.mjs";
 import { requireAdminMutationRole } from "../middleware/auth.mjs";
 import { methodNotAllowed, notFound } from "../utils/errors.mjs";
 import { readJsonBody } from "../utils/request.mjs";
@@ -91,6 +92,14 @@ export async function routeMediaRequest(request, response, url, context) {
     }
 
     throw methodNotAllowed();
+  }
+
+  const variantRetryRoute = url.pathname.match(/^\/media\/([^/]+)\/variants\/retry$/);
+  if (variantRetryRoute) {
+    if (request.method !== "POST") throw methodNotAllowed();
+    await requireAdminMutationRole(request, context.config);
+    sendSuccess(response, { data: await retryImageVariants(decodeURIComponent(variantRetryRoute[1])) });
+    return;
   }
 
   const id = matchMediaId(url.pathname);

@@ -18,6 +18,7 @@
     "verify:community-safety": "node src/services/community-content-safety.verify.mjs",
     "verify:callback-routing": "node src/services/community-callback-routing.verify.mjs",
     "verify:media-upload": "node src/services/media-upload-service.verify.mjs",
+    "verify:image-variants": "node src/services/image-variant-service.verify.mjs",
     "verify:private-cos-read": "node src/services/private-cos-read-delivery.verify.mjs",
     "verify:cos-migration": "node src/services/object-storage-lightcos.verify.mjs && node src/services/lightcos-read-probe.verify.mjs && node src/services/cos-migration-service.verify.mjs && node src/services/offline-image-inventory.verify.mjs",
     "verify:fixed-page-media": "node src/services/fixed-page-media-service.verify.mjs",
@@ -40,7 +41,8 @@
   },
   "dependencies": {
     "@prisma/client": "6.12.0",
-    "cos-nodejs-sdk-v5": "3.0.0"
+    "cos-nodejs-sdk-v5": "3.0.0",
+    "sharp": "0.35.6"
   },
   "devDependencies": {
     "prisma": "6.12.0"

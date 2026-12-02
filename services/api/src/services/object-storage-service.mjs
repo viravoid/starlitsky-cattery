@@ -20,9 +20,11 @@ export function setCosSdkTestClientFactory(factory) {
 export function createPresignedPutUpload({ objectKey, mimeType }) {
   assertStorageObjectKey(objectKey);
   const storage = getStorageConfig();
+  assertStorageWriteSupported(storage);
+  const [overwriteHeader, overwriteValue] = overwriteCondition(storage);
   const now = new Date();
   const expiresSeconds = Math.min(storage.uploadExpiresSeconds, 3600);
-  const signedHeaders = "content-type;host";
+  const signedHeaders = `content-type;host;${overwriteHeader}`;
   const uploadUrl = createPresignedObjectUrl({
     method: "PUT",
     objectKey,
@@ -30,7 +32,7 @@ export function createPresignedPutUpload({ objectKey, mimeType }) {
     now,
     expiresSeconds,
     signedHeaders,
-    canonicalHeaders: (url) => `content-type:${mimeType}\nhost:${url.host}\n`,
+    canonicalHeaders: (url) => `content-type:${mimeType}\nhost:${url.host}\n${overwriteHeader}:${overwriteValue}\n`,
   });
 
   return {
@@ -43,6 +45,7 @@ export function createPresignedPutUpload({ objectKey, mimeType }) {
       url: uploadUrl.toString(),
       headers: {
         "content-type": mimeType,
+        [overwriteHeader]: overwriteValue,
       },
       expiresAt: new Date(now.getTime() + expiresSeconds * 1000).toISOString(),
       expiresInSeconds: expiresSeconds,
@@ -335,6 +338,7 @@ export async function putObject({
   assertStorageObjectKey(objectKey);
   const storage = getStorageConfig({ bucket });
   assertStorageWriteSupported(storage);
+  if (forbidOverwrite) overwriteCondition(storage);
   if (testObjectStorageClient?.putObject) {
     return testObjectStorageClient.putObject({
       body,
@@ -462,7 +466,8 @@ async function fetchSignedStorageRequest({
     headerEntries.push(["x-amz-security-token", storage.sessionToken]);
   }
   if (contentType) headerEntries.push(["content-type", contentType]);
-  if (forbidOverwrite) headerEntries.push(["x-cos-forbid-overwrite", "true"]);
+  const overwrite = forbidOverwrite ? overwriteCondition(storage) : null;
+  if (overwrite) headerEntries.push(overwrite);
   headerEntries.sort(([left], [right]) => left.localeCompare(right));
   const signedHeaders = headerEntries.map(([name]) => name).join(";");
   const canonicalHeaders = headerEntries.map(([name, value]) => `${name}:${value}`).join("\n");
@@ -492,7 +497,7 @@ async function fetchSignedStorageRequest({
   };
   if (storage.sessionToken) headers["x-amz-security-token"] = storage.sessionToken;
   if (contentType) headers["content-type"] = contentType;
-  if (forbidOverwrite) headers["x-cos-forbid-overwrite"] = "true";
+  if (overwrite) headers[overwrite[0]] = overwrite[1];
   return fetch(requestUrl, {
     body,
     method,
@@ -649,6 +654,15 @@ function assertStorageWriteSupported(storage) {
       provider: storage.provider,
     });
   }
+}
+
+function overwriteCondition(storage) {
+  if (storage.provider === "cos") return ["x-cos-forbid-overwrite", "true"];
+  if (storage.provider === "s3") return ["if-none-match", "*"];
+  throw serviceUnavailable("Storage provider does not support conditional object writes", {
+    bucket: storage.bucket,
+    provider: storage.provider,
+  });
 }
 
 function throwStorageReadFailure(message, response, storage) {

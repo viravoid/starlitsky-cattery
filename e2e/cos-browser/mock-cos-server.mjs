@@ -80,6 +80,12 @@ const server = createServer(async (request, response) => {
       return;
     }
 
+    if (objects.has(objectId(target)) &&
+        (request.headers["x-cos-forbid-overwrite"] === "true" || request.headers["if-none-match"] === "*")) {
+      events.push({ ...target, method: "PUT", status: 412 });
+      return json(response, 412, { error: "object already exists" });
+    }
+
     objects.set(objectId(target), {
       body,
       contentType: request.headers["content-type"] || "application/octet-stream",
@@ -152,7 +158,7 @@ function setCorsForRequest(request, response) {
 function setCorsHeaders(response, origin) {
   response.setHeader("access-control-allow-origin", origin);
   response.setHeader("access-control-allow-methods", "GET,HEAD,PUT,OPTIONS");
-  response.setHeader("access-control-allow-headers", "content-type");
+  response.setHeader("access-control-allow-headers", "content-type,x-cos-forbid-overwrite,if-none-match");
   response.setHeader("access-control-expose-headers", "etag,content-length,content-type");
   response.setHeader("access-control-max-age", "60");
   response.setHeader("vary", "Origin");

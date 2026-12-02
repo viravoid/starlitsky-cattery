@@ -18,6 +18,7 @@ rmLocalSqlite(process.env.DATABASE_URL);
 await ensureLocalSqliteSchema(process.env.DATABASE_URL);
 
 const { prisma } = await import("../db/prisma.mjs");
+const { verifyImportedImageVariantOutcome } = await import("./imported-image-variant-outcome.verify-helper.mjs");
 const { PUBLIC_CONTENT_MANIFEST } = await import("../content/public-content-manifest.mjs");
 const { loadPublicContentManifest } = await import("../content/public-content-manifest-selector.mjs");
 const {
@@ -48,6 +49,14 @@ try {
     headObject({ objectKey }) {
       return objectMetadata.get(objectKey) ?? { exists: false };
     },
+    getObject({ objectKey }) {
+      return objectMetadata.get(objectKey) ?? { exists: false };
+    },
+    putObject({ objectKey, body, contentType }) {
+      if (objectMetadata.has(objectKey)) throw new Error("object_already_exists");
+      objectMetadata.set(objectKey, { exists: true, body, contentLength: body.length, contentType });
+      return { written: true };
+    },
   });
   globalThis.fetch = async (url, options = {}) => {
     if (options.method !== "PUT") {
@@ -58,6 +67,7 @@ try {
     const body = Buffer.from(options.body);
     putObjectKeys.push(objectKey);
     objectMetadata.set(objectKey, {
+      body,
       contentLength: body.length,
       contentType: options.headers?.["content-type"] ?? "image/jpeg",
       etag: `"verify-${body.length}"`,
@@ -734,6 +744,8 @@ async function assertWebDemoManifestMapping() {
     WEB_DEMO_PUBLIC_CONTENT_MANIFEST.catMedia.length,
     "first Demo apply must upload every mapped cat media item",
   );
+  assert.ok(await prisma.mediaVariant.count({ where: { status: "ready" } }), "imported images should generate verified variants");
+  assert.equal(await prisma.mediaVariant.count({ where: { status: "failed" } }), 0, "valid imported images should not leave failed variants");
   await assertWebDemoRowsMatchCanonical();
   await assertWebDemoMediaResolves();
   await assertWebDemoBreedingCatsResolve();
@@ -745,6 +757,20 @@ async function assertWebDemoManifestMapping() {
     manifest: WEB_DEMO_PUBLIC_CONTENT_MANIFEST,
     runtimeContext: assertPublicContentImporterRuntime(),
   });
+  assert.equal(secondDemoApplyPlan.applyResult.imageVariantStatus, "complete");
+  const variantMediaId = WEB_DEMO_PUBLIC_CONTENT_MANIFEST.fixedPageMedia.find((item) => item.kind === "image")?.id;
+  assert.ok(variantMediaId);
+  await prisma.mediaVariant.updateMany({ where: { media_id: variantMediaId, name: "card-v1" }, data: { status: "failed" } });
+  const partialVariantPlan = await runPublicContentImport({ apply: true, client: prisma, manifest: WEB_DEMO_PUBLIC_CONTENT_MANIFEST, runtimeContext: assertPublicContentImporterRuntime() });
+  assert.equal(partialVariantPlan.applyResult.imageVariantStatus, "partial");
+  assert.equal(partialVariantPlan.applyResult.imageVariantFailedCount, 1);
+  assert.deepEqual(partialVariantPlan.applyResult.imageVariantFailedMediaIds, [variantMediaId]);
+  assert.equal((await prisma.mediaAsset.findUnique({ where: { id: variantMediaId } })).status, "active");
+  await prisma.mediaVariant.updateMany({ data: { status: "failed" } });
+  const failedVariantPlan = await runPublicContentImport({ apply: true, client: prisma, manifest: WEB_DEMO_PUBLIC_CONTENT_MANIFEST, runtimeContext: assertPublicContentImporterRuntime() });
+  assert.equal(failedVariantPlan.applyResult.imageVariantStatus, "failed");
+  assert.ok(failedVariantPlan.applyResult.imageVariantFailedMediaIds.includes(variantMediaId));
+  await prisma.mediaVariant.updateMany({ data: { status: "ready" } });
   assert.deepEqual(
     await countTables(prisma),
     afterFirstDemoApplyCounts,
@@ -778,6 +804,14 @@ async function assertWebDemoManifestMapping() {
   await assertWebDemoRowsMatchCanonical();
   await assertWebDemoMediaResolves();
   await assertWebDemoBreedingCatsResolve();
+  await verifyImportedImageVariantOutcome({
+    client: prisma,
+    mediaId: variantMediaId,
+    runImport: () => runPublicContentImport({
+      apply: true, client: prisma, manifest: WEB_DEMO_PUBLIC_CONTENT_MANIFEST,
+      runtimeContext: assertPublicContentImporterRuntime(),
+    }),
+  });
   await cleanupWebDemoFixedPageMedia();
   await cleanupWebDemoBreedingContent();
 }

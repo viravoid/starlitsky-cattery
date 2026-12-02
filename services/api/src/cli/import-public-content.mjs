@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { prisma } from "../db/prisma.mjs";
+import { imageVariantImportExitCode } from "../services/imported-image-variant-outcome.mjs";
 import { loadPublicContentManifest } from "../content/public-content-manifest-selector.mjs";
 import {
   PublicContentImportError,
@@ -25,6 +26,9 @@ try {
     console.log(JSON.stringify(result, null, 2));
   } else {
     printHumanPlan(result);
+  }
+  if (result.applyResult?.imageVariantStatus !== undefined) {
+    process.exitCode = imageVariantImportExitCode(result.applyResult.imageVariantStatus);
   }
 } catch (error) {
   if (options.json && error instanceof PublicContentImportError) {
@@ -83,6 +87,19 @@ function printHumanPlan(result) {
   console.log(`Skipped sections: ${result.skippedSections.length}`);
   if (result.applyResult?.productionBackupPath) {
     console.log(`Production DB backup: ${result.applyResult.productionBackupPath}`);
+  }
+  if (result.applyResult) {
+    const variants = result.applyResult;
+    console.log([
+      `Image variants: ${variants.imageVariantStatus}`,
+      `expected=${variants.imageVariantExpectedCount}`,
+      `ready=${variants.imageVariantReadyCount}`,
+      `failed=${variants.imageVariantFailedCount}`,
+      `unfinished=${variants.imageVariantUnfinishedCount}`,
+      `missing=${variants.imageVariantMissingCount}`,
+      `failedMediaIds=${variants.imageVariantFailedMediaIds.join(",")}`,
+      `missingMediaIds=${variants.imageVariantMissingMediaIds.join(",")}`,
+    ].join("; "));
   }
   if (result.conflicts.length > 0) {
     console.log(`Conflicts: ${result.conflicts.length}`);

@@ -5,6 +5,8 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { prisma as defaultPrisma } from "../db/prisma.mjs";
 import { completeMediaUpload, requestImageUpload } from "./media-upload-service.mjs";
+import { waitForImageVariants } from "./image-variant-service.mjs";
+import { importedImageVariantOutcome } from "./imported-image-variant-outcome.mjs";
 import { headObject } from "./object-storage-service.mjs";
 
 const IMPORTER_NAME = "environment-media-batch";
@@ -456,12 +458,14 @@ export async function runEnvironmentMediaBatchImport({
   finalPlan.mode = "apply";
   finalPlan.applyResult = {
     uploadedCount: completed.length,
+    originalMediaUploadedCount: completed.length,
     reusedCount: reused.length,
     createdBindingCount: createdBindings.length,
     contentJsonUpdated: contentJsonResult.updated,
     contentJsonReferencesAppended: contentJsonResult.appendedCount,
     productionBackupPath,
     remoteDeletes: 0,
+    ...await importedImageVariantOutcome(client, plan.items.map((item) => item.mediaId)),
   };
   return finalPlan;
 }
@@ -489,6 +493,7 @@ async function uploadAndCompleteSourceFile({ client, putObject, sourceFile }) {
     data: { metadata_json: metadataJson },
   });
 
+  let completed;
   try {
     await putObject({
       filePath: sourceFile.filePath,
@@ -496,25 +501,26 @@ async function uploadAndCompleteSourceFile({ client, putObject, sourceFile }) {
       upload: requested.upload,
     });
 
-    const completed = await completeMediaUpload(requested.media.id, {
+    completed = await completeMediaUpload(requested.media.id, {
       checksum: sourceFile.sha256,
       height: sourceFile.height,
       sizeBytes: sourceFile.sizeBytes,
       width: sourceFile.width,
     });
-    return {
-      media: completed,
-      bindingId: completed.bindings.find(
-        (binding) =>
-          binding.ownerId === ENVIRONMENT_PAGE_ID &&
-          binding.ownerType === PAGE_OWNER_TYPE &&
-          binding.usage === sourceFile.businessSlot,
-      )?.id,
-    };
   } catch (error) {
     await markFailedPendingUpload({ client, error, mediaId: requested.media.id, sourceFile });
     throw error;
   }
+  await waitForImageVariants(requested.media.id);
+  return {
+    media: completed,
+    bindingId: completed.bindings.find(
+      (binding) =>
+        binding.ownerId === ENVIRONMENT_PAGE_ID &&
+        binding.ownerType === PAGE_OWNER_TYPE &&
+        binding.usage === sourceFile.businessSlot,
+    )?.id,
+  };
 }
 
 async function markFailedPendingUpload({ client, error, mediaId, sourceFile }) {

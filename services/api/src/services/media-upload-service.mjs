@@ -1,5 +1,6 @@
 import { config } from "../config/env.mjs";
 import { badRequest } from "../utils/errors.mjs";
+import { inspectImage, registerImageVariants, withImageInspectionSlot } from "./image-variant-service.mjs";
 import {
   activatePendingMediaUpload,
   createMedia,
@@ -8,7 +9,7 @@ import {
   getMedia,
   getMediaUploadRecord,
 } from "./media-service.mjs";
-import { buildObjectKey, createPresignedPutUpload, headObject } from "./object-storage-service.mjs";
+import { buildObjectKey, createPresignedPutUpload, getObject, headObject } from "./object-storage-service.mjs";
 
 const ALLOWED_IMAGE_MIME_TYPES = new Set([
   "image/gif",
@@ -53,6 +54,7 @@ export async function requestImageUpload(input) {
   const width = optionalPositiveInteger(input.width, "width");
   const height = optionalPositiveInteger(input.height, "height");
   const checksum = optionalString(input.checksum, "checksum");
+  if (checksum && !/^[a-f0-9]{64}$/i.test(checksum)) throw badRequest("checksum must be SHA-256 hex");
   const ownerType = requiredString(input.ownerType, "ownerType");
   const ownerId = requiredString(input.ownerId, "ownerId");
   const usage = optionalString(input.usage, "usage") ?? "gallery";
@@ -62,7 +64,13 @@ export async function requestImageUpload(input) {
   }
   await ensureMediaOwnerExists(ownerType, ownerId);
 
-  const objectKey = buildObjectKey({ fileName, mimeType });
+  let objectKey;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const candidate = buildObjectKey({ fileName, mimeType });
+    const existing = await headObject({ objectKey: candidate });
+    if (!existing.exists) { objectKey = candidate; break; }
+  }
+  if (!objectKey) throw badRequest("Could not allocate a new media object key");
   const storageUpload = createPresignedPutUpload({ objectKey, mimeType });
 
   const mediaInput = {
@@ -111,6 +119,10 @@ export async function completeMediaUpload(mediaId, input) {
   const media = await getMediaUploadRecord(mediaId);
   if (media.status === "active" && getUploadMetadata(media)?.verifiedAt) {
     assertIdempotentCompletion(media, input);
+    if (media.kind === "image" && media.checksum) {
+      const upload = getUploadMetadata(media);
+      await registerImageVariants(mediaId, media.checksum, upload.bucket);
+    }
     return getMedia(mediaId);
   }
   if (media.status !== "pending") {
@@ -119,15 +131,21 @@ export async function completeMediaUpload(mediaId, input) {
 
   const verification = await verifyUploadedObject(media, input);
   const metadataJson = mergeCompletedUploadMetadata(media.metadata_json, verification);
-  return activatePendingMediaUpload(mediaId, {
+  await activatePendingMediaUpload(mediaId, {
     status: "active",
-    checksum: optionalString(input.checksum, "checksum") ?? media.checksum,
+    checksum: verification.checksum ?? media.checksum,
     size_bytes: verification.contentLength,
-    width: optionalPositiveInteger(input.width, "width") ?? media.width,
-    height: optionalPositiveInteger(input.height, "height") ?? media.height,
-    thumbnail_url: optionalString(input.thumbnailUrl, "thumbnailUrl") ?? media.thumbnail_url,
+    width: verification.width ?? media.width,
+    height: verification.height ?? media.height,
+    // Legacy clients may send thumbnailUrl; only server-verified variants are trusted.
+    thumbnail_url: media.thumbnail_url,
     metadata_json: metadataJson,
   });
+  if (media.kind === "image") {
+    const upload = getUploadMetadata(media);
+    await registerImageVariants(mediaId, verification.checksum, upload.bucket);
+  }
+  return getMedia(mediaId);
 }
 
 export async function expireStalePendingImageUploads({
@@ -186,12 +204,29 @@ async function verifyUploadedObject(media, input) {
     throw badRequest("Uploaded object content type does not match the requested MIME type");
   }
 
+  let imageInfo = null;
+  if (media.kind === "image") {
+    imageInfo = await withImageInspectionSlot(async () => {
+      const object = await getObject({ bucket: upload.bucket, objectKey: upload.objectKey, maxBytes: config.storage.maxImageBytes });
+      if (!object.exists || !Buffer.isBuffer(object.body) || object.body.length !== contentLength) {
+        throw badRequest("Uploaded image bytes do not match object metadata");
+      }
+      return inspectImage(object.body, actualMimeType, optionalString(input.checksum, "checksum") ?? media.checksum);
+    });
+    for (const [name, value] of [["width", imageInfo.width], ["height", imageInfo.height]]) {
+      const declared = optionalPositiveInteger(input[name], name) ?? media[name];
+      if (declared != null && declared !== value) throw badRequest(`Uploaded image ${name} does not match decoded content`);
+    }
+  }
   return {
     contentLength,
     contentType: actualMimeType,
     etag: metadata.etag ?? null,
     lastModified: metadata.lastModified ?? null,
     objectKey: upload.objectKey,
+    checksum: imageInfo?.checksum ?? null,
+    width: imageInfo?.width ?? null,
+    height: imageInfo?.height ?? null,
   };
 }
 
@@ -203,6 +238,12 @@ function assertIdempotentCompletion(media, input) {
     requestedSizeBytes !== media.size_bytes
   ) {
     throw badRequest("Completed upload size does not match the existing media asset");
+  }
+  const checksum = optionalString(input.checksum, "checksum");
+  if (checksum && checksum.toLowerCase() !== media.checksum) throw badRequest("Completed upload checksum does not match the existing media asset");
+  for (const field of ["width", "height"]) {
+    const declared = optionalPositiveInteger(input[field], field);
+    if (declared != null && declared !== media[field]) throw badRequest(`Completed upload ${field} does not match the existing media asset`);
   }
 }
 

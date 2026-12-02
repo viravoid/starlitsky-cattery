@@ -4,6 +4,8 @@ import { dirname, extname, isAbsolute, resolve } from "node:path";
 import { PUBLIC_CONTENT_MANIFEST } from "../content/public-content-manifest.mjs";
 import { FIXED_PAGE_SLUGS } from "../content/fixed-page-definitions.mjs";
 import { createPresignedPutUpload, headObject } from "./object-storage-service.mjs";
+import { inspectImage, registerImageVariants, waitForImageVariants, withImageInspectionSlot } from "./image-variant-service.mjs";
+import { importedImageVariantOutcome } from "./imported-image-variant-outcome.mjs";
 
 const FIXED_PAGE_OWNED_FIELDS = [
   "title",
@@ -617,11 +619,18 @@ export async function runPublicContentImport({
     putObject,
   });
 
+  const imageVariantMediaIds = [...plan.fixedPageMedia, ...plan.catMedia]
+    .filter((item) => item.action !== "conflict")
+    .map((item) => item.mediaId ?? item.id);
+  const imageVariantOutcome = await importedImageVariantOutcome(client, imageVariantMediaIds);
+
   return {
     ...plan,
     applyResult: {
       fixedPageMedia: mediaApplyResult,
       catMedia: catMediaApplyResult,
+      originalMediaUploadedCount: mediaApplyResult.uploadedCount + catMediaApplyResult.uploadedCount,
+      ...imageVariantOutcome,
       productionBackupPath,
     },
     afterCounts: await countTables(client),
@@ -722,6 +731,10 @@ async function applyFixedPageMediaPlan({ client, manifest, plan, putObject }) {
           data: toFixedPageMediaBindingCreateData(sourceItem),
         });
       });
+      if (sourceItem.kind === "image") {
+        await registerImageVariants(sourceItem.id, sourceItem.checksum, upload.bucket);
+        await waitForImageVariants(sourceItem.id);
+      }
       result.uploadedCount += 1;
       result.createdBindingCount += 1;
       result.objectsUploaded += 1;
@@ -840,6 +853,10 @@ async function applyCatMediaPlan({ client, manifest, plan, putObject }) {
           data: toCatMediaBindingCreateData(sourceItem),
         });
       });
+      if (sourceItem.kind === "image") {
+        await registerImageVariants(sourceItem.id, sourceItem.checksum, upload.bucket);
+        await waitForImageVariants(sourceItem.id);
+      }
       result.uploadedCount += 1;
       result.createdBindingCount += 1;
       result.objectsUploaded += 1;
@@ -865,6 +882,7 @@ async function applyCatMediaPlan({ client, manifest, plan, putObject }) {
 }
 
 async function uploadFixedPageMediaSource({ putObject, sourceItem }) {
+  if (sourceItem.kind === "image") await withImageInspectionSlot(() => inspectImage(readFileSync(sourceItem.sourceLocalPath), sourceItem.mimeType, sourceItem.checksum));
   const objectKey = buildFixedPageMediaObjectKey(sourceItem);
   const storageUpload = createPresignedPutUpload({
     objectKey,
@@ -961,6 +979,7 @@ function toFixedPageMediaBindingCreateData(sourceItem) {
 }
 
 async function uploadCatMediaSource({ putObject, sourceItem }) {
+  if (sourceItem.kind === "image") await withImageInspectionSlot(() => inspectImage(readFileSync(sourceItem.sourceLocalPath), sourceItem.mimeType, sourceItem.checksum));
   const objectKey = buildCatMediaObjectKey(sourceItem);
   const storageUpload = createPresignedPutUpload({
     objectKey,

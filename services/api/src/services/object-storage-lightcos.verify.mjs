@@ -166,6 +166,8 @@ try {
   const standardUpload = new URL(
     createPresignedPutUpload({ objectKey: "media/new.jpg", mimeType: "image/jpeg" }).upload.url,
   );
+  assert.equal(createPresignedPutUpload({ objectKey: "media/new.jpg", mimeType: "image/jpeg" }).upload.headers["x-cos-forbid-overwrite"], "true");
+  assert.match(standardUpload.searchParams.get("X-Amz-SignedHeaders"), /x-cos-forbid-overwrite/);
   assert.equal(standardUpload.searchParams.get("X-Amz-Algorithm"), "AWS4-HMAC-SHA256");
   assert.equal(
     standardUpload.searchParams.get("X-Amz-Security-Token"),

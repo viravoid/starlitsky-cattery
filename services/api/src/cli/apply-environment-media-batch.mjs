@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { prisma } from "../db/prisma.mjs";
+import { imageVariantImportExitCode } from "../services/imported-image-variant-outcome.mjs";
 import {
   EnvironmentMediaBatchImportError,
   assertEnvironmentMediaBatchRuntime,
@@ -28,6 +29,9 @@ try {
     console.log(JSON.stringify(result, null, 2));
   } else {
     printHumanPlan(result);
+  }
+  if (result.applyResult?.imageVariantStatus !== undefined) {
+    process.exitCode = imageVariantImportExitCode(result.applyResult.imageVariantStatus);
   }
 } catch (error) {
   if (options.json && error instanceof EnvironmentMediaBatchImportError) {
@@ -119,6 +123,14 @@ function printHumanPlan(result) {
         `createdBindings=${result.applyResult.createdBindingCount}`,
         `contentRefs=${result.applyResult.contentJsonReferencesAppended}`,
         `remoteDeletes=${result.applyResult.remoteDeletes}`,
+        `imageVariants=${result.applyResult.imageVariantStatus}`,
+        `expectedVariants=${result.applyResult.imageVariantExpectedCount}`,
+        `readyVariants=${result.applyResult.imageVariantReadyCount}`,
+        `failedVariants=${result.applyResult.imageVariantFailedCount}`,
+        `unfinishedVariants=${result.applyResult.imageVariantUnfinishedCount}`,
+        `missingVariants=${result.applyResult.imageVariantMissingCount}`,
+        `failedMediaIds=${result.applyResult.imageVariantFailedMediaIds.join(",")}`,
+        `missingMediaIds=${result.applyResult.imageVariantMissingMediaIds.join(",")}`,
       ].join(", "),
     );
   }

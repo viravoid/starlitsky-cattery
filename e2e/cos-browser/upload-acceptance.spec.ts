@@ -254,7 +254,7 @@ test("isolated browser upload acceptance covers success, replay, failures, timeo
   expect(
     failureEvents.filter((event) => event.method === "PUT" && event.status === 0),
   ).toHaveLength(1);
-  expect(failureEvents.some((event) => event.method === "HEAD")).toBe(false);
+  expect(failureEvents.filter((event) => event.method === "HEAD" && event.status === 404)).toHaveLength(2);
   expect(pageErrors).toEqual([]);
   expect(
     consoleErrors.filter(

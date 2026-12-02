@@ -105,6 +105,7 @@ npm run verify:deployment-assets
 npm run verify:production-env
 run_bun run --cwd services/api db:validate
 run_bun run --cwd services/api db:generate
+/usr/bin/node services/api/src/services/image-variant-service.verify.mjs
 
 if [[ -f "$DATABASE_PATH" ]]; then
   ENV_FILE="$ENV_FILE" BACKUP_DIR="$BACKUP_DIR" "$APP_DIR/deploy/production/scripts/backup-sqlite.sh"
