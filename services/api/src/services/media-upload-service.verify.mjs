@@ -27,7 +27,7 @@ const { createPendingMediaUploadMaintenance } =
   await import("./media-upload-maintenance-service.mjs");
 const { setObjectStorageTestClient, createPresignedPutUpload, putObject } = await import("./object-storage-service.mjs");
 const { config } = await import("../config/env.mjs");
-const { inspectImage, renderImageVariant, retryImageVariants, sha256 } = await import("./image-variant-service.mjs");
+const { inspectImage, renderImageVariant, resumePendingImageVariants, retryImageVariants, sha256 } = await import("./image-variant-service.mjs");
 
 const RUN_PREFIX = "verify-media-upload";
 const objectMetadata = new Map();
@@ -573,6 +573,18 @@ try {
   assert.equal((await retryImageVariants(retryUpload.media.id)).queued, true);
   await waitFor(async () => (await prisma.mediaVariant.count({ where: { media_id: retryUpload.media.id, status: "ready" } })) === 2, { timeoutMs: 5000 });
   assert.equal(await prisma.mediaVariant.count({ where: { media_id: retryUpload.media.id } }), 2, "retry must not duplicate variant rows");
+
+  const interrupted = await prisma.mediaVariant.findFirst({ where: { media_id: retryUpload.media.id, name: "card-v1" } });
+  const interruptedKey = interrupted.object_key;
+  await prisma.mediaVariant.update({
+    where: { id: interrupted.id },
+    data: { status: "processing", processing_at: new Date(Date.now() - 60 * 60 * 1000) },
+  });
+  assert.ok((await resumePendingImageVariants()) > 0, "startup scan must find an interrupted variant");
+  await waitFor(async () => (await prisma.mediaVariant.findUnique({ where: { id: interrupted.id } })).status === "ready", { timeoutMs: 5000 });
+  const resumedVariant = await prisma.mediaVariant.findUnique({ where: { id: interrupted.id } });
+  assert.notEqual(resumedVariant.object_key, interruptedKey, "restart recovery must use a fresh immutable object key");
+  assert.equal(objectMetadata.get(interruptedKey)?.exists, true, "restart recovery must preserve the old object");
 
   const existingUpload = await requestImageUpload({
     fileName: "existing.jpg", mimeType: "image/jpeg", ownerId: cat.id, ownerType: "cat",
