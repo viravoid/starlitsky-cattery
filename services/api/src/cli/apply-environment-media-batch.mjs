@@ -29,6 +29,7 @@ try {
   } else {
     printHumanPlan(result);
   }
+  if (result.applyResult?.imageVariantStatus !== undefined && result.applyResult.imageVariantStatus !== "complete") process.exitCode = 1;
 } catch (error) {
   if (options.json && error instanceof EnvironmentMediaBatchImportError) {
     console.error(JSON.stringify({ error: error.message, details: error.details }, null, 2));
@@ -119,6 +120,9 @@ function printHumanPlan(result) {
         `createdBindings=${result.applyResult.createdBindingCount}`,
         `contentRefs=${result.applyResult.contentJsonReferencesAppended}`,
         `remoteDeletes=${result.applyResult.remoteDeletes}`,
+        `imageVariants=${result.applyResult.imageVariantStatus}`,
+        `failedVariants=${result.applyResult.imageVariantFailedCount}`,
+        `failedMediaIds=${result.applyResult.imageVariantFailedMediaIds.join(",")}`,
       ].join(", "),
     );
   }

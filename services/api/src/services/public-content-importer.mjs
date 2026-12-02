@@ -618,14 +618,38 @@ export async function runPublicContentImport({
     putObject,
   });
 
+  const imageVariantOutcome = await summarizeImportedImageVariants(client, [
+    ...plan.fixedPageMedia,
+    ...plan.catMedia,
+  ]);
+
   return {
     ...plan,
     applyResult: {
       fixedPageMedia: mediaApplyResult,
       catMedia: catMediaApplyResult,
+      originalMediaUploadedCount: mediaApplyResult.uploadedCount + catMediaApplyResult.uploadedCount,
+      ...imageVariantOutcome,
       productionBackupPath,
     },
     afterCounts: await countTables(client),
+  };
+}
+
+async function summarizeImportedImageVariants(client, items) {
+  const mediaIds = items.filter((item) => item.action !== "conflict").map((item) => item.mediaId ?? item.id);
+  const rows = await client.mediaVariant.findMany({
+    where: { media_id: { in: mediaIds } },
+    select: { media_id: true, status: true },
+  });
+  const failed = rows.filter((row) => row.status === "failed");
+  const readyCount = rows.filter((row) => row.status === "ready").length;
+  const unfinishedCount = rows.length - readyCount - failed.length;
+  return {
+    imageVariantStatus: unfinishedCount > 0 ? "incomplete" : failed.length === 0 ? "complete" : readyCount === 0 ? "failed" : "partial",
+    imageVariantFailedCount: failed.length,
+    imageVariantUnfinishedCount: unfinishedCount,
+    imageVariantFailedMediaIds: [...new Set(failed.map((row) => row.media_id))],
   };
 }
 

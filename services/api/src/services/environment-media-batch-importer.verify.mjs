@@ -304,6 +304,19 @@ try {
     sourceDir,
   });
   assert.equal(secondApply.applyResult.uploadedCount, 0, "second apply must be idempotent");
+  assert.equal(secondApply.applyResult.imageVariantStatus, "complete");
+  const variantMediaId = secondApply.items[0].mediaId;
+  await prisma.mediaVariant.updateMany({ where: { media_id: variantMediaId, name: "card-v1" }, data: { status: "failed" } });
+  const partialApply = await runEnvironmentMediaBatchImport({ apply: true, client: prisma, manifest, runtimeContext: assertEnvironmentMediaBatchRuntime(), sourceDir });
+  assert.equal(partialApply.applyResult.imageVariantStatus, "partial");
+  assert.equal(partialApply.applyResult.imageVariantFailedCount, 1);
+  assert.deepEqual(partialApply.applyResult.imageVariantFailedMediaIds, [variantMediaId]);
+  assert.equal((await prisma.mediaAsset.findUnique({ where: { id: variantMediaId } })).status, "active");
+  await prisma.mediaVariant.updateMany({ data: { status: "failed" } });
+  const failedApply = await runEnvironmentMediaBatchImport({ apply: true, client: prisma, manifest, runtimeContext: assertEnvironmentMediaBatchRuntime(), sourceDir });
+  assert.equal(failedApply.applyResult.imageVariantStatus, "failed");
+  assert.equal(failedApply.applyResult.imageVariantFailedCount, 20);
+  await prisma.mediaVariant.updateMany({ data: { status: "ready" } });
   assert.equal(secondApply.applyResult.contentJsonReferencesAppended, 0, "second apply must not duplicate content refs");
   assert.deepEqual(await countAllTables(), afterFirstApply, "second apply must not duplicate rows");
   assert.equal(

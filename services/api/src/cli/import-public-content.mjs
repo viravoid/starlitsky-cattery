@@ -26,6 +26,7 @@ try {
   } else {
     printHumanPlan(result);
   }
+  if (result.applyResult?.imageVariantStatus !== undefined && result.applyResult.imageVariantStatus !== "complete") process.exitCode = 1;
 } catch (error) {
   if (options.json && error instanceof PublicContentImportError) {
     console.error(JSON.stringify({ error: error.message, details: error.details }, null, 2));
@@ -83,6 +84,9 @@ function printHumanPlan(result) {
   console.log(`Skipped sections: ${result.skippedSections.length}`);
   if (result.applyResult?.productionBackupPath) {
     console.log(`Production DB backup: ${result.applyResult.productionBackupPath}`);
+  }
+  if (result.applyResult) {
+    console.log(`Image variants: ${result.applyResult.imageVariantStatus}; failed=${result.applyResult.imageVariantFailedCount}; mediaIds=${result.applyResult.imageVariantFailedMediaIds.join(",")}`);
   }
   if (result.conflicts.length > 0) {
     console.log(`Conflicts: ${result.conflicts.length}`);

@@ -232,15 +232,18 @@ export async function processImageVariants(mediaId, { retryFailed = false } = {}
             ).body;
       info = await inspectImage(body, media.mime_type, media.checksum);
     } catch (error) {
-      await Promise.all(variants.map((row) => markFailed(row, error)));
+      await Promise.all(variants.map((row) => markFailed(row, error, {
+        status: row.status, updated_at: row.updated_at,
+      })));
       return;
     }
     for (const row of variants) {
+      const processingAt = new Date();
       const claimed = await prisma.mediaVariant.updateMany({
         where: { id: row.id, status: row.status, updated_at: row.updated_at },
         data: {
           status: "processing",
-          processing_at: new Date(),
+          processing_at: processingAt,
           attempts: { increment: 1 },
           error_code: null,
         },
@@ -251,7 +254,12 @@ export async function processImageVariants(mediaId, { retryFailed = false } = {}
       if (rendered.body.length > config.storage.maxImageBytes) {
         throw new Error("variant_exceeds_storage_byte_limit");
       }
-        const destinationKey = row.object_key.replace(/\.auto$/, `.${rendered.extension}`);
+        // Each attempt has its own immutable destination. A failed attempt can leave
+        // corrupt bytes behind, so a retry must never reuse that object's key.
+        const baseKey = upload.provider === "local"
+          ? `${mediaId}-${media.checksum}-${row.name}`
+          : `media/${mediaId}/${media.checksum}/${row.name}`;
+        const destinationKey = `${baseKey}${row.attempts ? `-retry-${row.attempts + 1}` : ""}.${rendered.extension}`;
         if (upload.provider === "local") {
           const filePath = join(localAvatarDirectory(), basename(destinationKey));
           try {
@@ -300,8 +308,8 @@ export async function processImageVariants(mediaId, { retryFailed = false } = {}
         ) {
           throw new Error("variant_storage_verification_failed");
         }
-        await prisma.mediaVariant.update({
-          where: { id: row.id },
+        await prisma.mediaVariant.updateMany({
+          where: { id: row.id, status: "processing", processing_at: processingAt },
           data: {
             status: "ready",
             object_key: destinationKey,
@@ -315,7 +323,7 @@ export async function processImageVariants(mediaId, { retryFailed = false } = {}
           },
         });
       } catch (error) {
-        await markFailed(row, error);
+        await markFailed(row, error, { status: "processing", processing_at: processingAt });
       }
     }
   });
@@ -326,9 +334,9 @@ function localAvatarDirectory() {
   return config.avatar.localStorageDir;
 }
 
-async function markFailed(row, error) {
-  await prisma.mediaVariant.update({
-    where: { id: row.id },
+async function markFailed(row, error, claim) {
+  await prisma.mediaVariant.updateMany({
+    where: { id: row.id, ...claim },
     data: {
       status: "failed",
       error_code: String(error?.code || error?.message || "processing_failed").slice(0, 160),

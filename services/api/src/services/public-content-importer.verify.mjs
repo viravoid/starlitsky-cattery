@@ -756,6 +756,20 @@ async function assertWebDemoManifestMapping() {
     manifest: WEB_DEMO_PUBLIC_CONTENT_MANIFEST,
     runtimeContext: assertPublicContentImporterRuntime(),
   });
+  assert.equal(secondDemoApplyPlan.applyResult.imageVariantStatus, "complete");
+  const variantMediaId = WEB_DEMO_PUBLIC_CONTENT_MANIFEST.fixedPageMedia.find((item) => item.kind === "image")?.id;
+  assert.ok(variantMediaId);
+  await prisma.mediaVariant.updateMany({ where: { media_id: variantMediaId, name: "card-v1" }, data: { status: "failed" } });
+  const partialVariantPlan = await runPublicContentImport({ apply: true, client: prisma, manifest: WEB_DEMO_PUBLIC_CONTENT_MANIFEST, runtimeContext: assertPublicContentImporterRuntime() });
+  assert.equal(partialVariantPlan.applyResult.imageVariantStatus, "partial");
+  assert.equal(partialVariantPlan.applyResult.imageVariantFailedCount, 1);
+  assert.deepEqual(partialVariantPlan.applyResult.imageVariantFailedMediaIds, [variantMediaId]);
+  assert.equal((await prisma.mediaAsset.findUnique({ where: { id: variantMediaId } })).status, "active");
+  await prisma.mediaVariant.updateMany({ data: { status: "failed" } });
+  const failedVariantPlan = await runPublicContentImport({ apply: true, client: prisma, manifest: WEB_DEMO_PUBLIC_CONTENT_MANIFEST, runtimeContext: assertPublicContentImporterRuntime() });
+  assert.equal(failedVariantPlan.applyResult.imageVariantStatus, "failed");
+  assert.ok(failedVariantPlan.applyResult.imageVariantFailedMediaIds.includes(variantMediaId));
+  await prisma.mediaVariant.updateMany({ data: { status: "ready" } });
   assert.deepEqual(
     await countTables(prisma),
     afterFirstDemoApplyCounts,

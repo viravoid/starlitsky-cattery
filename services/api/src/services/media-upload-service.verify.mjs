@@ -25,7 +25,8 @@ const { completeMediaUpload, expireStalePendingImageUploads, requestImageUpload 
   await import("./media-upload-service.mjs");
 const { createPendingMediaUploadMaintenance } =
   await import("./media-upload-maintenance-service.mjs");
-const { setObjectStorageTestClient } = await import("./object-storage-service.mjs");
+const { setObjectStorageTestClient, createPresignedPutUpload, putObject } = await import("./object-storage-service.mjs");
+const { config } = await import("../config/env.mjs");
 const { inspectImage, renderImageVariant, retryImageVariants, sha256 } = await import("./image-variant-service.mjs");
 
 const RUN_PREFIX = "verify-media-upload";
@@ -591,9 +592,52 @@ try {
   assert.equal(await prisma.mediaVariant.count({ where: { media_id: existingUpload.media.id, status: "failed" } }), 1, "corrupt pre-existing object must fail validation");
   assert.equal(variantPutKeys.includes(cardKey) || variantPutKeys.includes(displayKey), false, "existing immutable keys must never be overwritten");
   assert.equal(objectMetadata.get(displayKey).body.toString(), "corrupt");
-  objectMetadata.delete(displayKey);
-  await retryImageVariants(existingUpload.media.id);
+  const retryRequests = await Promise.all(Array.from({ length: 5 }, () => retryImageVariants(existingUpload.media.id)));
+  assert.ok(retryRequests.some((result) => result.queued), "concurrent admin retries must enqueue recovery");
   await waitFor(async () => (await prisma.mediaVariant.count({ where: { media_id: existingUpload.media.id, status: "ready" } })) === 2, { timeoutMs: 5000 });
+  const recovered = await prisma.mediaVariant.findFirst({ where: { media_id: existingUpload.media.id, name: "display-v1" } });
+  assert.notEqual(recovered.object_key, displayKey, "recovery must use a new immutable object key");
+  assert.equal(objectMetadata.get(displayKey).body.toString(), "corrupt", "recovery must preserve the old object");
+  assert.equal(sha256(objectMetadata.get(recovered.object_key).body), recovered.checksum);
+  assert.equal((await retryImageVariants(existingUpload.media.id)).queued, false, "ready variants must not be retried");
+  assert.equal(await prisma.mediaVariant.count({ where: { media_id: existingUpload.media.id } }), 2);
+
+  // Inspect the actual signed request path rather than the injected storage client.
+  setObjectStorageTestClient(null);
+  const originalFetch = globalThis.fetch;
+  const originalProvider = config.storage.provider;
+  try {
+    for (const [provider, header, value] of [
+      ["s3", "if-none-match", "*"],
+      ["cos", "x-cos-forbid-overwrite", "true"],
+    ]) {
+      config.storage.provider = provider;
+      const signed = createPresignedPutUpload({ objectKey: `verify/${provider}.jpg`, mimeType: "image/jpeg" });
+      assert.equal(signed.upload.headers[header], value);
+      assert.ok(new URL(signed.upload.url).searchParams.get("X-Amz-SignedHeaders").split(";").includes(header));
+      const otherMime = createPresignedPutUpload({ objectKey: `verify/${provider}.jpg`, mimeType: "image/png" });
+      assert.notEqual(new URL(signed.upload.url).searchParams.get("X-Amz-Signature"), new URL(otherMime.upload.url).searchParams.get("X-Amz-Signature"), "signed content type must affect the signature");
+      let request;
+      globalThis.fetch = async (_url, options) => {
+        request = options;
+        return new Response(null, { status: 200 });
+      };
+      await putObject({ objectKey: `verify/${provider}.jpg`, body: fixtureJpeg, contentType: "image/jpeg", forbidOverwrite: true });
+      assert.equal(request.headers[header], value);
+      assert.ok(request.headers.Authorization.includes(header), "conditional header must participate in internal signing");
+      const conditionalSignature = request.headers.Authorization;
+      await putObject({ objectKey: `verify/${provider}.jpg`, body: fixtureJpeg, contentType: "image/jpeg" });
+      assert.notEqual(request.headers.Authorization, conditionalSignature, "conditional header must change the signature");
+      globalThis.fetch = async () => new Response(null, { status: 412 });
+      await assert.rejects(() => putObject({ objectKey: `verify/${provider}.jpg`, body: fixtureJpeg, contentType: "image/jpeg", forbidOverwrite: true }));
+    }
+    config.storage.provider = "unsupported";
+    assert.throws(() => createPresignedPutUpload({ objectKey: "verify/nope.jpg", mimeType: "image/jpeg" }));
+    await assert.rejects(() => putObject({ objectKey: "verify/nope.jpg", body: fixtureJpeg, contentType: "image/jpeg", forbidOverwrite: true }));
+  } finally {
+    globalThis.fetch = originalFetch;
+    config.storage.provider = originalProvider;
+  }
 
   console.info("Media upload integrity verification passed");
 } finally {

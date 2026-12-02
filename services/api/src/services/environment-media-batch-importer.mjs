@@ -457,12 +457,14 @@ export async function runEnvironmentMediaBatchImport({
   finalPlan.mode = "apply";
   finalPlan.applyResult = {
     uploadedCount: completed.length,
+    originalMediaUploadedCount: completed.length,
     reusedCount: reused.length,
     createdBindingCount: createdBindings.length,
     contentJsonUpdated: contentJsonResult.updated,
     contentJsonReferencesAppended: contentJsonResult.appendedCount,
     productionBackupPath,
     remoteDeletes: 0,
+    ...await imageVariantImportOutcome(client, plan.items.map((item) => item.mediaId)),
   };
   return finalPlan;
 }
@@ -517,6 +519,23 @@ async function uploadAndCompleteSourceFile({ client, putObject, sourceFile }) {
         binding.ownerType === PAGE_OWNER_TYPE &&
         binding.usage === sourceFile.businessSlot,
     )?.id,
+  };
+}
+
+async function imageVariantImportOutcome(client, mediaIds) {
+  const rows = await client.mediaVariant.findMany({
+    where: { media_id: { in: mediaIds.filter(Boolean) } },
+    select: { media_id: true, status: true },
+  });
+  const failed = rows.filter((row) => row.status === "failed");
+  const failedMediaIds = [...new Set(failed.map((row) => row.media_id))];
+  const readyCount = rows.filter((row) => row.status === "ready").length;
+  const unfinishedCount = rows.length - readyCount - failed.length;
+  return {
+    imageVariantStatus: unfinishedCount > 0 ? "incomplete" : failed.length === 0 ? "complete" : readyCount === 0 ? "failed" : "partial",
+    imageVariantFailedCount: failed.length,
+    imageVariantUnfinishedCount: unfinishedCount,
+    imageVariantFailedMediaIds: failedMediaIds,
   };
 }
 
