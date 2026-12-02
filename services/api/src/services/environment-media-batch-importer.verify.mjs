@@ -32,6 +32,7 @@ rmLocalSqlite(VERIFY_DATABASE_URL);
 await ensureLocalSqliteSchema(VERIFY_DATABASE_URL);
 
 const { prisma } = await import("../db/prisma.mjs");
+const { verifyImportedImageVariantOutcome } = await import("./imported-image-variant-outcome.verify-helper.mjs");
 const { setObjectStorageTestClient } = await import("./object-storage-service.mjs");
 const { getFixedPage } = await import("./fixed-page-service.mjs");
 const { createMedia, createMediaBinding } = await import("./media-service.mjs");
@@ -365,6 +366,15 @@ try {
   );
   assertNoDisallowedMutation(beforeApply, await countAllTables());
   assertNoSecretLikeOutput(secondApply);
+
+  await verifyImportedImageVariantOutcome({
+    client: prisma,
+    mediaId: variantMediaId,
+    runImport: () => runEnvironmentMediaBatchImport({
+      apply: true, client: prisma, manifest,
+      runtimeContext: assertEnvironmentMediaBatchRuntime(), sourceDir,
+    }),
+  });
 
   const existingMediaIds = [];
   for (const [index, item] of existingOnlyFixture.items.entries()) {

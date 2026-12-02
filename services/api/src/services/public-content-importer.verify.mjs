@@ -18,6 +18,7 @@ rmLocalSqlite(process.env.DATABASE_URL);
 await ensureLocalSqliteSchema(process.env.DATABASE_URL);
 
 const { prisma } = await import("../db/prisma.mjs");
+const { verifyImportedImageVariantOutcome } = await import("./imported-image-variant-outcome.verify-helper.mjs");
 const { PUBLIC_CONTENT_MANIFEST } = await import("../content/public-content-manifest.mjs");
 const { loadPublicContentManifest } = await import("../content/public-content-manifest-selector.mjs");
 const {
@@ -803,6 +804,14 @@ async function assertWebDemoManifestMapping() {
   await assertWebDemoRowsMatchCanonical();
   await assertWebDemoMediaResolves();
   await assertWebDemoBreedingCatsResolve();
+  await verifyImportedImageVariantOutcome({
+    client: prisma,
+    mediaId: variantMediaId,
+    runImport: () => runPublicContentImport({
+      apply: true, client: prisma, manifest: WEB_DEMO_PUBLIC_CONTENT_MANIFEST,
+      runtimeContext: assertPublicContentImporterRuntime(),
+    }),
+  });
   await cleanupWebDemoFixedPageMedia();
   await cleanupWebDemoBreedingContent();
 }

@@ -5,6 +5,7 @@ import { PUBLIC_CONTENT_MANIFEST } from "../content/public-content-manifest.mjs"
 import { FIXED_PAGE_SLUGS } from "../content/fixed-page-definitions.mjs";
 import { createPresignedPutUpload, headObject } from "./object-storage-service.mjs";
 import { inspectImage, registerImageVariants, waitForImageVariants, withImageInspectionSlot } from "./image-variant-service.mjs";
+import { importedImageVariantOutcome } from "./imported-image-variant-outcome.mjs";
 
 const FIXED_PAGE_OWNED_FIELDS = [
   "title",
@@ -618,10 +619,10 @@ export async function runPublicContentImport({
     putObject,
   });
 
-  const imageVariantOutcome = await summarizeImportedImageVariants(client, [
-    ...plan.fixedPageMedia,
-    ...plan.catMedia,
-  ]);
+  const imageVariantMediaIds = [...plan.fixedPageMedia, ...plan.catMedia]
+    .filter((item) => item.action !== "conflict")
+    .map((item) => item.mediaId ?? item.id);
+  const imageVariantOutcome = await importedImageVariantOutcome(client, imageVariantMediaIds);
 
   return {
     ...plan,
@@ -633,23 +634,6 @@ export async function runPublicContentImport({
       productionBackupPath,
     },
     afterCounts: await countTables(client),
-  };
-}
-
-async function summarizeImportedImageVariants(client, items) {
-  const mediaIds = items.filter((item) => item.action !== "conflict").map((item) => item.mediaId ?? item.id);
-  const rows = await client.mediaVariant.findMany({
-    where: { media_id: { in: mediaIds } },
-    select: { media_id: true, status: true },
-  });
-  const failed = rows.filter((row) => row.status === "failed");
-  const readyCount = rows.filter((row) => row.status === "ready").length;
-  const unfinishedCount = rows.length - readyCount - failed.length;
-  return {
-    imageVariantStatus: unfinishedCount > 0 ? "incomplete" : failed.length === 0 ? "complete" : readyCount === 0 ? "failed" : "partial",
-    imageVariantFailedCount: failed.length,
-    imageVariantUnfinishedCount: unfinishedCount,
-    imageVariantFailedMediaIds: [...new Set(failed.map((row) => row.media_id))],
   };
 }
 

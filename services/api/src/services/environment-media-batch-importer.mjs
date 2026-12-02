@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { prisma as defaultPrisma } from "../db/prisma.mjs";
 import { completeMediaUpload, requestImageUpload } from "./media-upload-service.mjs";
 import { waitForImageVariants } from "./image-variant-service.mjs";
+import { importedImageVariantOutcome } from "./imported-image-variant-outcome.mjs";
 import { headObject } from "./object-storage-service.mjs";
 
 const IMPORTER_NAME = "environment-media-batch";
@@ -464,7 +465,7 @@ export async function runEnvironmentMediaBatchImport({
     contentJsonReferencesAppended: contentJsonResult.appendedCount,
     productionBackupPath,
     remoteDeletes: 0,
-    ...await imageVariantImportOutcome(client, plan.items.map((item) => item.mediaId)),
+    ...await importedImageVariantOutcome(client, plan.items.map((item) => item.mediaId)),
   };
   return finalPlan;
 }
@@ -519,23 +520,6 @@ async function uploadAndCompleteSourceFile({ client, putObject, sourceFile }) {
         binding.ownerType === PAGE_OWNER_TYPE &&
         binding.usage === sourceFile.businessSlot,
     )?.id,
-  };
-}
-
-async function imageVariantImportOutcome(client, mediaIds) {
-  const rows = await client.mediaVariant.findMany({
-    where: { media_id: { in: mediaIds.filter(Boolean) } },
-    select: { media_id: true, status: true },
-  });
-  const failed = rows.filter((row) => row.status === "failed");
-  const failedMediaIds = [...new Set(failed.map((row) => row.media_id))];
-  const readyCount = rows.filter((row) => row.status === "ready").length;
-  const unfinishedCount = rows.length - readyCount - failed.length;
-  return {
-    imageVariantStatus: unfinishedCount > 0 ? "incomplete" : failed.length === 0 ? "complete" : readyCount === 0 ? "failed" : "partial",
-    imageVariantFailedCount: failed.length,
-    imageVariantUnfinishedCount: unfinishedCount,
-    imageVariantFailedMediaIds: failedMediaIds,
   };
 }
 
