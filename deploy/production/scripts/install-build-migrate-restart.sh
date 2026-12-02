@@ -72,6 +72,13 @@ ensure_runtime_user_and_paths() {
 assert_old_link() {
   [[ "$(readlink -f "$APP_LINK")" == "$PREVIOUS_TARGET" ]] || fail "Active app link changed during deployment."
 }
+assert_writes_frozen() {
+  local active_state main_pid
+  [[ "${WRITE_FREEZE_CONFIRMED:-}" == 1 ]] || fail "Write freeze must be verified and acknowledged with WRITE_FREEZE_CONFIRMED=1."
+  active_state="$(systemctl show "$SERVICE_NAME" --property=ActiveState --value)" || fail "Could not inspect API service state."
+  main_pid="$(systemctl show "$SERVICE_NAME" --property=MainPID --value)" || fail "Could not inspect API MainPID."
+  [[ "$active_state" == inactive && "$main_pid" == 0 ]] || fail "API writers are not stopped: $SERVICE_NAME ActiveState=$active_state MainPID=$main_pid."
+}
 verify_running_release() {
   local expected="$1" pid actual
   pid="$(systemctl show "$SERVICE_NAME" --property=MainPID --value)"
@@ -108,6 +115,7 @@ trap on_exit EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+assert_writes_frozen
 set -a
 # shellcheck disable=SC1090
 . "$ENV_FILE"
@@ -133,10 +141,12 @@ set +a
 : "${VITE_API_BASE_URL:?VITE_API_BASE_URL must be set in the Admin build env file}"
 npm run build:admin
 assert_old_link
+assert_writes_frozen
 
 ENV_FILE="$ENV_FILE" BACKUP_DIR="$BACKUP_DIR" RETENTION_DAYS=36500 \
   bash "$RELEASE_DIR/deploy/production/scripts/backup-sqlite.sh"
 assert_old_link
+assert_writes_frozen
 run_bun run --cwd services/api db:migrate:deploy
 run_bun run --cwd services/api db:status
 ensure_runtime_user_and_paths "$DATABASE_PATH"

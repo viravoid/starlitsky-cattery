@@ -16,14 +16,28 @@ if [[ "$*" == *db:migrate:deploy* && "${FAIL_MIGRATION:-}" == 1 ]]; then exit 42
 SH
 cat > "$TEST_ROOT/bin/systemctl" <<'SH'
 #!/usr/bin/env bash
-if [[ "$1" == show ]]; then echo 12345; exit 0; fi
+if [[ "$1" == show ]]; then
+  case "$*" in
+    *--property=ActiveState*) cat "$ROOT_DIR/service-state" ;;
+    *--property=MainPID*)
+      if [[ "$(cat "$ROOT_DIR/service-state")" == active ]]; then echo 12345; else echo 0; fi ;;
+    *) exit 1 ;;
+  esac
+  exit 0
+fi
 echo "systemctl $* $(readlink -f "$ROOT_DIR/app")" >> "$DEPLOY_TEST_LOG"
 if [[ "${FAIL_NEW_RESTART:-}" == 1 && "$(readlink -f "$ROOT_DIR/app")" == "$ROOT_DIR/releases/$NEW_SHA" ]]; then exit 43; fi
+if [[ "$1" == restart ]]; then
+  echo active > "$ROOT_DIR/service-state"
+  if [[ "${STALE_NEW_CWD:-}" != 1 || "$(readlink -f "$ROOT_DIR/app")" != "$ROOT_DIR/releases/$NEW_SHA" ]]; then
+    /usr/bin/readlink -f "$ROOT_DIR/app" > "$ROOT_DIR/process-cwd"
+  fi
+fi
 SH
 cat > "$TEST_ROOT/bin/readlink" <<'SH'
 #!/usr/bin/env bash
 if [[ "$1" == -f && "$2" == /proc/*/cwd ]]; then
-  /usr/bin/readlink -f "$ROOT_DIR/app"
+  cat "$ROOT_DIR/process-cwd"
 else
   /usr/bin/readlink "$@"
 fi
@@ -50,6 +64,7 @@ make_fixture() {
   cat > "$root/releases/$NEW/deploy/production/scripts/backup-sqlite.sh" <<'SH'
 #!/usr/bin/env bash
 echo backup >> "$DEPLOY_TEST_LOG"
+if [[ "${RESUME_WRITERS_AFTER_BACKUP:-}" == 1 ]]; then echo active > "$ROOT_DIR/service-state"; fi
 SH
   cat > "$root/releases/$NEW/deploy/production/scripts/health-check.sh" <<'SH'
 #!/usr/bin/env bash
@@ -58,6 +73,8 @@ if [[ "${FAIL_NEW_HEALTH:-}" == 1 && "$(readlink -f "$ROOT_DIR/app")" == "$ROOT_
 SH
   chmod +x "$root/releases/$NEW/deploy/production/scripts/"*.sh
   ln -s "$root/releases/$OLD" "$root/app"
+  echo "$root/releases/$OLD" > "$root/process-cwd"
+  if [[ "${SERVICE_ACTIVE_BEFORE:-}" == 1 ]]; then echo active > "$root/service-state"; else echo inactive > "$root/service-state"; fi
 }
 
 run_case() {
@@ -70,14 +87,37 @@ run_case() {
     ENV_FILE="$root/api.env" ADMIN_BUILD_ENV_FILE="$root/admin.env" \
     RUNTIME_USER=root RUNTIME_GROUP=root DEPLOY_TEST_LOG="$root/actions.log" \
     NEW_SHA="$NEW" REVIEWED_MIGRATIONS_SHA256="$digest" OLD_CODE_COMPATIBILITY_APPROVED=1 \
+    WRITE_FREEZE_CONFIRMED="${WRITE_FREEZE_CONFIRMED:-1}" \
     NODE_BIN="$TEST_ROOT/bin/node" \
     PATH="$TEST_ROOT/bin:$PATH" \
     FAIL_MIGRATION="${FAIL_MIGRATION:-0}" FAIL_NEW_RESTART="${FAIL_NEW_RESTART:-0}" FAIL_NEW_HEALTH="${FAIL_NEW_HEALTH:-0}" \
+    STALE_NEW_CWD="${STALE_NEW_CWD:-0}" RESUME_WRITERS_AFTER_BACKUP="${RESUME_WRITERS_AFTER_BACKUP:-0}" \
     bash "$SCRIPT_DIR/install-build-migrate-restart.sh" "$NEW" > "$root/output.log" 2>&1 || status=$?
   [[ "$status" == "$expected" ]] || { cat "$root/output.log" >&2; echo "$name: unexpected exit $status" >&2; exit 1; }
   [[ -f "$root/releases/$OLD/keep" && -f "$root/unknown/keep" ]] || { echo "$name: existing directory removed" >&2; exit 1; }
   echo "$root"
 }
+
+WRITE_FREEZE_CONFIRMED=0
+ROOT="$(run_case missing_freeze_gate 1)"
+[[ "$(readlink -f "$ROOT/app")" == "$ROOT/releases/$OLD" ]]
+! grep -qE 'backup|db:migrate:deploy|systemctl restart' "$ROOT/actions.log"
+grep -q 'WRITE_FREEZE_CONFIRMED=1' "$ROOT/output.log"
+unset WRITE_FREEZE_CONFIRMED
+
+SERVICE_ACTIVE_BEFORE=1
+ROOT="$(run_case active_writer 1)"
+[[ "$(readlink -f "$ROOT/app")" == "$ROOT/releases/$OLD" ]]
+! grep -qE 'backup|db:migrate:deploy|systemctl restart' "$ROOT/actions.log"
+grep -q 'API writers are not stopped' "$ROOT/output.log"
+unset SERVICE_ACTIVE_BEFORE
+
+RESUME_WRITERS_AFTER_BACKUP=1
+ROOT="$(run_case writers_resumed_after_backup 1)"
+[[ "$(readlink -f "$ROOT/app")" == "$ROOT/releases/$OLD" ]]
+grep -q '^backup$' "$ROOT/actions.log"
+! grep -q 'db:migrate:deploy' "$ROOT/actions.log"
+unset RESUME_WRITERS_AFTER_BACKUP
 
 FAIL_MIGRATION=1
 ROOT="$(run_case migration_failure 42)"
@@ -115,4 +155,14 @@ ROOT="$(run_case health_failure 44)"
 [[ "$(readlink -f "$ROOT/app")" == "$ROOT/releases/$OLD" ]]
 grep -q "health $ROOT/releases/$OLD" "$ROOT/actions.log"
 unset FAIL_NEW_HEALTH
-echo "Isolated deployment order and rollback tests passed"
+
+STALE_NEW_CWD=1
+ROOT="$(run_case stale_new_process_cwd 1)"
+[[ "$(readlink -f "$ROOT/app")" == "$ROOT/releases/$OLD" ]]
+grep -q "systemctl restart.*$ROOT/releases/$NEW" "$ROOT/actions.log"
+grep -q "systemctl restart.*$ROOT/releases/$OLD" "$ROOT/actions.log"
+[[ "$(cat "$ROOT/process-cwd")" == "$ROOT/releases/$OLD" ]]
+! grep -q "health $ROOT/releases/$NEW" "$ROOT/actions.log"
+unset STALE_NEW_CWD
+
+echo "Isolated deployment freeze, process cwd, order and rollback tests passed"
