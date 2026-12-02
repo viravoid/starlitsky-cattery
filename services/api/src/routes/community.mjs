@@ -11,6 +11,7 @@ import {
   listAdminCommunityComments,
   listAdminCommunityPosts,
   listCommunityPosts,
+  listCommunityLitterFilters,
   listMyCommunityPosts,
   moderateCommunityComment,
   moderateCommunityPost,
@@ -105,6 +106,12 @@ export async function routeCommunityRequest(request, response, url, context) {
     }
 
     throw methodNotAllowed();
+  }
+
+  if (url.pathname === "/community/litter-filters") {
+    if (request.method !== "GET") throw methodNotAllowed();
+    sendSuccess(response, { data: await listCommunityLitterFilters(url.searchParams) });
+    return;
   }
 
   if (url.pathname === "/community/posts/mine") {
