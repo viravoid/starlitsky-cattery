@@ -15,6 +15,7 @@ const compiled = ts.transpileModule(source, {
 }).outputText;
 const originals = [];
 const displays = [];
+const nativePreviews = [];
 let definition;
 vm.runInNewContext(compiled, {
   exports: {},
@@ -36,6 +37,7 @@ vm.runInNewContext(compiled, {
     };
   },
   Page(value) { definition = value; },
+  wx: { previewImage: (options) => nativePreviews.push(options) },
 }, { filename: path });
 
 const page = {
@@ -55,6 +57,8 @@ page.viewOriginal();
 await settle();
 assert.deepEqual(originals, ["b", "c"], "explicit view-original action requests the current original");
 assert.equal(page.data.items[2].url, "original:c");
+page.zoomOriginal();
+assert.deepEqual(nativePreviews.map((item) => Array.from(item.urls)), [["original:c"]], "native zoom receives only the selected original");
 assert.ok(displays.includes("a") && displays.includes("c"), "neighbor display images remain available for swiping");
 console.log("Miniapp image preview request timing passed");
 

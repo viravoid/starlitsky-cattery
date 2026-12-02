@@ -109,6 +109,11 @@ Page({
     void this.hydrate(this.data.currentIndex, false, true);
   },
 
+  zoomOriginal(this: PreviewPage) {
+    const url = this.data.items[this.data.currentIndex]?.originalUrl;
+    if (url) wx.previewImage({ current: url, urls: [url] });
+  },
+
   onImageError(this: PreviewPage, event: { currentTarget: { dataset: { index: number } } }) {
     const index = Number(event.currentTarget.dataset.index);
     const updated = [...this.data.items];
