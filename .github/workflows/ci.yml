@@ -116,6 +116,9 @@ jobs:
       - name: Verify image variants
         run: npm exec --yes --package bun@1.3.14 -- bun run --cwd services/api verify:image-variants
 
+      - name: Verify historical image inventory
+        run: npm exec --yes --package bun@1.3.14 -- bun run --cwd services/api verify:historical-image-inventory
+
       - name: Verify private COS read delivery
         run: npm exec --yes --package bun@1.3.14 -- bun run --cwd services/api verify:private-cos-read
 
