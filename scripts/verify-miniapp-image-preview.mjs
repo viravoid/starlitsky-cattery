@@ -32,7 +32,7 @@ vm.runInNewContext(compiled, {
       },
       loadPreviewOriginal: async (id) => {
         originals.push(id);
-        return { url: `original:${id}` };
+        return { url: `original:${id}`, expiresAt: new Date(Date.now() + 600_000).toISOString() };
       },
     };
   },
@@ -57,8 +57,12 @@ page.viewOriginal();
 await settle();
 assert.deepEqual(originals, ["b", "c"], "explicit view-original action requests the current original");
 assert.equal(page.data.items[2].url, "original:c");
-page.zoomOriginal();
+await page.zoomOriginal();
 assert.deepEqual(nativePreviews.map((item) => Array.from(item.urls)), [["original:c"]], "native zoom receives only the selected original");
+page.data.items[2].originalExpiresAt = new Date(Date.now() - 1_000).toISOString();
+await page.zoomOriginal();
+assert.deepEqual(originals, ["b", "c", "c"], "expired original access must be refreshed before native zoom");
+assert.deepEqual(nativePreviews.map((item) => Array.from(item.urls)), [["original:c"], ["original:c"]]);
 assert.ok(displays.includes("a") && displays.includes("c"), "neighbor display images remain available for swiping");
 console.log("Miniapp image preview request timing passed");
 

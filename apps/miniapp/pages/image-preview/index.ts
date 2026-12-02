@@ -5,7 +5,9 @@ interface PreviewItem {
   label: string;
   url: string;
   displayUrl: string;
+  displayExpiresAt: string;
   originalUrl: string;
+  originalExpiresAt: string;
   originalRequested: boolean;
   error: string;
 }
@@ -28,12 +30,12 @@ Page({
     this.pendingOriginals = new Set();
     const session = takePreviewSession(options.token || "");
     if (!session) {
-      this.setData({ items: [{ id: "unavailable", label: "", url: "", displayUrl: "", originalUrl: "", originalRequested: false, error: "预览已失效，请返回重试" }] });
+      this.setData({ items: [{ id: "unavailable", label: "", url: "", displayUrl: "", displayExpiresAt: "", originalUrl: "", originalExpiresAt: "", originalRequested: false, error: "预览已失效，请返回重试" }] });
       return;
     }
     this.setData({
       currentIndex: session.initialIndex,
-      items: session.items.map((item) => ({ id: item.id, label: item.label || "", url: item.displayUrl || "", displayUrl: item.displayUrl || "", originalUrl: "", originalRequested: false, error: "" })),
+      items: session.items.map((item) => ({ id: item.id, label: item.label || "", url: item.displayUrl || "", displayUrl: item.displayUrl || "", displayExpiresAt: "", originalUrl: "", originalExpiresAt: "", originalRequested: false, error: "" })),
     });
     void this.hydrate(session.initialIndex, false, true);
   },
@@ -51,7 +53,7 @@ Page({
     const neighbors = [index - 1, index, index + 1]
       .filter((position) => position >= 0 && position < snapshot.length)
       .filter((position) => !this.pendingDisplays?.has(snapshot[position].id))
-      .filter((position) => force || (!snapshot[position].displayUrl && !this.attemptedDisplays?.has(snapshot[position].id)));
+      .filter((position) => force || isExpiring(snapshot[position].displayExpiresAt) || (!snapshot[position].displayUrl && !this.attemptedDisplays?.has(snapshot[position].id)));
     if (neighbors.length) {
       for (const position of neighbors) {
         this.attemptedDisplays?.add(snapshot[position].id);
@@ -67,6 +69,7 @@ Page({
           updated[position] = {
             ...updated[position],
             displayUrl: row.url || "",
+            displayExpiresAt: row.expiresAt || "",
             url: updated[position].originalUrl || row.url || "",
             error: row.status === "ready" ? "" : "展示图暂不可用，请重试",
           };
@@ -80,7 +83,7 @@ Page({
         for (const position of neighbors) this.pendingDisplays?.delete(snapshot[position].id);
       }
     }
-    if (!requestOriginal || (!force && this.data.items[index]?.originalUrl)) return;
+    if (!requestOriginal || (!force && this.data.items[index]?.originalUrl && !isExpiring(this.data.items[index].originalExpiresAt))) return;
     if (this.pendingOriginals?.has(current.id)) return;
     this.pendingOriginals?.add(current.id);
     this.setData({ items: this.data.items.map((item, position) => position === index ? { ...item, originalRequested: true } : item) });
@@ -88,12 +91,12 @@ Page({
       const access = await loadPreviewOriginal(current.id);
       const updated = [...this.data.items];
       if (updated[index]?.id !== current.id) return;
-      updated[index] = { ...updated[index], originalUrl: access.url, url: access.url, error: "" };
+      updated[index] = { ...updated[index], originalUrl: access.url, originalExpiresAt: access.expiresAt || "", url: access.url, error: "" };
       this.setData({ items: updated });
     } catch {
       const updated = [...this.data.items];
       if (updated[index]?.id !== current.id) return;
-      updated[index] = { ...updated[index], error: "原图加载失败，请重试" };
+      updated[index] = { ...updated[index], originalUrl: "", originalExpiresAt: "", url: updated[index].displayUrl, error: "原图加载失败，请重试" };
       this.setData({ items: updated });
     } finally {
       this.pendingOriginals?.delete(current.id);
@@ -109,9 +112,11 @@ Page({
     void this.hydrate(this.data.currentIndex, false, true);
   },
 
-  zoomOriginal(this: PreviewPage) {
-    const url = this.data.items[this.data.currentIndex]?.originalUrl;
-    if (url) wx.previewImage({ current: url, urls: [url] });
+  async zoomOriginal(this: PreviewPage) {
+    const index = this.data.currentIndex;
+    if (isExpiring(this.data.items[index]?.originalExpiresAt)) await this.hydrate(index, false, true);
+    const url = this.data.items[index]?.originalUrl;
+    if (url && !isExpiring(this.data.items[index]?.originalExpiresAt)) wx.previewImage({ current: url, urls: [url] });
   },
 
   onImageError(this: PreviewPage, event: { currentTarget: { dataset: { index: number } } }) {
@@ -122,3 +127,9 @@ Page({
     this.setData({ items: updated });
   },
 });
+
+function isExpiring(value: string | undefined): boolean {
+  if (!value) return false;
+  const expires = Date.parse(value);
+  return Number.isFinite(expires) && expires <= Date.now() + 30_000;
+}
