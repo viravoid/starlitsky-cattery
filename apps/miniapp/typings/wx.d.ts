@@ -9,6 +9,12 @@ declare function getCurrentPages(): Array<{ route?: string }>;
 declare const console: { warn(...values: unknown[]): void };
 
 declare const wx: {
+  createIntersectionObserver(context: unknown, options?: { observeAll?: boolean }): {
+    relativeToViewport(margins?: { top?: number; bottom?: number; left?: number; right?: number }): {
+      observe(selector: string, callback: (result: { intersectionRatio: number; dataset?: Record<string, string | number> }) => void): void;
+    };
+    disconnect(): void;
+  };
   getEnterOptionsSync?(): { scene: number };
   getLaunchOptionsSync?(): { scene: number };
   showShareMenu(options: { menus: Array<"shareAppMessage" | "shareTimeline"> }): void;

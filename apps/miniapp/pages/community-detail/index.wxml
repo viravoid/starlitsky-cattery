@@ -23,15 +23,10 @@
     <text class="content">{{content}}</text>
 
     <view wx:if="{{images.length}}" class="{{imageGridClass}}">
-      <image
-        wx:for="{{images}}"
-        wx:key="id"
-        class="gallery-image"
-        src="{{item.url}}"
-        mode="widthFix"
-        data-url="{{item.url}}"
-        bindtap="previewImage"
-      />
+      <view wx:for="{{images}}" wx:key="id" class="gallery-slot" data-index="{{index}}">
+        <image wx:if="{{item.url}}" class="gallery-image" src="{{item.url}}" lazy-load="{{true}}" mode="widthFix" data-index="{{index}}" bindtap="previewImage" binderror="onImageError" />
+        <view wx:else class="gallery-image xy-soft-placeholder" data-index="{{index}}" bindtap="retryImage">{{item.error || '图片加载中…'}}</view>
+      </view>
     </view>
 
     <view wx:if="{{linkedLitters.length || linkedCats.length}}" class="links">

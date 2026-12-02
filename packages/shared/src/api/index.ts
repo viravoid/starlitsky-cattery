@@ -659,6 +659,7 @@ export interface CommunityPostMediaAssetData {
   kind: string;
   sourceUrl: string;
   thumbnailUrl: string | null;
+  variantStatus?: "ready" | "pending" | "processing" | "failed" | "missing";
   title: string | null;
   altText: string | null;
   mimeType?: string | null;
@@ -983,6 +984,7 @@ export interface FixedPageMediaAssetData {
   kind: string;
   sourceUrl: string;
   thumbnailUrl: string | null;
+  variantStatus?: "ready" | "pending" | "processing" | "failed" | "missing";
   title: string | null;
   altText: string | null;
   mimeType?: string | null;

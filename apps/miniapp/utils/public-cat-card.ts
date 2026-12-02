@@ -33,7 +33,6 @@ export function toPortraitPublicCatCard(cat: CatData): PublicCatCard | null {
 }
 
 function buildPublicCatCard(cat: CatData, portrait: boolean): PublicCatCard | null {
-  const image = cat.mediaAssets.find((item) => item.usage === "cover") ?? cat.mediaAssets[0];
   const frame = resolveCatFrame(cat, "listCard", portrait ? 4 / 5 : undefined);
   const common = {
     id: cat.id,
@@ -41,7 +40,7 @@ function buildPublicCatCard(cat: CatData, portrait: boolean): PublicCatCard | nu
     imageClass: frame?.style ? "thumb-image positioned-image" : "thumb-image",
     imageMode: frame?.mode ?? "aspectFill",
     imageStyle: frame?.style ?? "",
-    imageUrl: frame?.url || image?.thumbnailUrl || image?.sourceUrl || "",
+    imageUrl: frame?.url || "",
     genderKey: cat.gender || "",
   };
 

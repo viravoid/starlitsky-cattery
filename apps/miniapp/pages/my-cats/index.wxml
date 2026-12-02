@@ -32,7 +32,7 @@
     <view wx:for="{{items}}" wx:key="id" class="cat-card">
       <button class="cat-main" style="width: 100%;" data-id="{{item.id}}" bindtap="openCat">
         <view class="thumb">
-          <image wx:if="{{item.imageUrl}}" class="thumb-image" src="{{item.imageUrl}}" mode="aspectFill" />
+          <image wx:if="{{item.imageUrl}}" class="thumb-image" src="{{item.imageUrl}}" mode="aspectFill" lazy-load="{{true}}" data-id="{{item.id}}" binderror="onCardImageError" />
           <view wx:else class="thumb-empty xy-soft-placeholder">
             <image class="xy-placeholder-cat" src="../../assets/placeholder-cat.png" mode="aspectFit" />
           </view>

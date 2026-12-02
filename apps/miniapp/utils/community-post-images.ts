@@ -4,6 +4,7 @@ import {
   requestCommunityPostImageUpload,
 } from "./public-content/index";
 import { getPostImageUploadAdapter } from "./community-post-images-adapter";
+import { displayImageUrl } from "./miniapp-image";
 
 export interface SelectedPostImage {
   fileName: string;
@@ -19,8 +20,7 @@ export interface ExistingPostImage {
 }
 
 export function toExistingPostImage(media: CommunityPostMediaAssetData): ExistingPostImage | null {
-  const url = media.sourceUrl || media.thumbnailUrl || "";
-  return url ? { id: media.id, removed: false, url } : null;
+  return { id: media.id, removed: false, url: displayImageUrl(media) };
 }
 
 export function inferPostImageMimeType(path: string) {

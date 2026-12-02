@@ -1,0 +1,16 @@
+<view class="preview-page">
+  <swiper class="preview-swiper" current="{{currentIndex}}" bindchange="onChange" circular="{{items.length > 1}}">
+    <swiper-item wx:for="{{items}}" wx:key="id">
+      <view class="preview-frame">
+        <image wx:if="{{item.url}}" src="{{item.url}}" mode="aspectFit" class="preview-image" binderror="onImageError" data-index="{{index}}" />
+        <view wx:else class="preview-placeholder">{{item.error || '图片加载中…'}}</view>
+      </view>
+    </swiper-item>
+  </swiper>
+  <view class="preview-controls">
+    <text class="preview-counter">{{currentIndex + 1}} / {{items.length}}</text>
+    <text class="preview-label">{{items[currentIndex].label}}</text>
+    <button wx:if="{{items[currentIndex].id !== 'unavailable' && !items[currentIndex].originalRequested}}" class="preview-retry" bindtap="viewOriginal">查看原图</button>
+    <button wx:if="{{items[currentIndex].error}}" class="preview-retry" bindtap="retryCurrent">重试</button>
+  </view>
+</view>

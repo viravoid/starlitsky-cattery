@@ -9,6 +9,8 @@ import {
 import { loginWithWechat, refreshCurrentUser } from "../../utils/session/auth";
 import { configureVisualQaAdapter } from "../../utils/visual-qa/adapter";
 import { decodeRouteParam, isTimelineSinglePage, setNativeShareMenu, sharePath, shareQuery, unavailableFriendShare } from "../../utils/native-share";
+import { displayImageUrl, hydrateDisplayImages } from "../../utils/miniapp-image";
+import { openMediaPreview } from "../../utils/miniapp-preview";
 
 interface DetailOptions {
   id?: string;
@@ -20,6 +22,7 @@ interface DetailImage {
   id: string;
   title: string;
   url: string;
+  error: string;
 }
 
 interface CommunityDetailData {
@@ -54,9 +57,14 @@ interface CommunityDetailData {
 interface CommunityDetailPage {
   data: CommunityDetailData;
   shareVisible?: boolean;
+  post?: CommunityPostData;
+  imageObserver?: ReturnType<typeof wx.createIntersectionObserver>;
+  attemptedImages?: Set<string>;
   loadPost(id: string): Promise<void>;
+  observeImages(): void;
+  hydrateImage(index: number, force?: boolean): Promise<void>;
   retryLoad(): Promise<void>;
-  setData(data: Partial<CommunityDetailData>): void;
+  setData(data: Partial<CommunityDetailData>, callback?: () => void): void;
 }
 
 interface TapEvent {
@@ -143,6 +151,7 @@ Page({
 
   onUnload(this: CommunityDetailPage) {
     this.shareVisible = false;
+    this.imageObserver?.disconnect();
     setNativeShareMenu(false);
   },
 
@@ -177,9 +186,12 @@ Page({
 
     this.setData({ error: "", isLoading: true });
     try {
-      const post = await getCommunityPost(id);
+      const manifest = await getCommunityPost(id, "manifest");
+      const post = { ...manifest, mediaAssets: await hydrateDisplayImages(manifest.mediaAssets, manifest.mediaAssets.filter((item) => item.kind === "image").slice(0, 3).map((item) => item.id)) };
+      this.post = post;
+      this.attemptedImages = new Set(post.mediaAssets.filter((item) => displayImageUrl(item)).map((item) => item.id));
       const shareReady = post.id === id && post.visibility === "visible";
-      this.setData({ ...toDetailView(post), error: "", id, isLoading: false, shareReady });
+      this.setData({ ...toDetailView(post), error: "", id, isLoading: false, shareReady }, () => this.observeImages());
       if (this.shareVisible) setNativeShareMenu(shareReady);
       if (!isTimelineSinglePage()) wx.setNavigationBarTitle({ title: "动态详情" });
     } catch (error) {
@@ -192,9 +204,49 @@ Page({
   },
 
   previewImage(this: CommunityDetailPage, event: TapEvent) {
-    const url = event.currentTarget.dataset.url;
-    if (!url || this.data.previewUrls.length === 0) return;
-    wx.previewImage({ current: url, urls: this.data.previewUrls });
+    const index = Number(event.currentTarget.dataset.index);
+    openMediaPreview(this.data.images.map((item) => ({ id: item.id, displayUrl: item.url, label: item.altText })), index);
+  },
+
+  observeImages(this: CommunityDetailPage) {
+    this.imageObserver?.disconnect();
+    const observer = wx.createIntersectionObserver(this, { observeAll: true });
+    this.imageObserver = observer;
+    observer.relativeToViewport({ bottom: 300 }).observe(".gallery-slot", (result) => {
+      if (result.intersectionRatio > 0) void this.hydrateImage(Number(result.dataset?.index));
+    });
+  },
+
+  async hydrateImage(this: CommunityDetailPage, index: number, force = false) {
+    const image = this.data.images[index];
+    if (!image || !this.post || (!force && (image.url || this.attemptedImages?.has(image.id)))) return;
+    this.attemptedImages?.add(image.id);
+    try {
+      const mediaAssets = await hydrateDisplayImages(this.post.mediaAssets, [image.id], force);
+      if (this.post.id !== this.data.id) return;
+      this.post = { ...this.post, mediaAssets };
+      const images = toDetailView(this.post).images;
+      this.setData({ images });
+    } catch {
+      const images = [...this.data.images];
+      if (images[index]) images[index] = { ...images[index], error: "展示图加载失败" };
+      this.setData({ images });
+    }
+  },
+
+  retryImage(this: CommunityDetailPage, event: TapEvent) {
+    const index = Number(event.currentTarget.dataset.index);
+    const id = this.data.images[index]?.id;
+    if (id) this.attemptedImages?.delete(id);
+    void this.hydrateImage(index, true);
+  },
+
+  onImageError(this: CommunityDetailPage, event: TapEvent) {
+    const index = Number(event.currentTarget.dataset.index);
+    const images = [...this.data.images];
+    if (!images[index]) return;
+    images[index] = { ...images[index], url: "", error: "展示图加载失败" };
+    this.setData({ images });
   },
 
   scrollToComments() {
@@ -289,17 +341,13 @@ function communityShareTitle(content: string) {
 function toDetailView(post: CommunityPostData) {
   const images = post.mediaAssets
     .filter((item) => item.kind === "image")
-    .map((item) => {
-      const url = item.sourceUrl || item.thumbnailUrl || "";
-      if (!url) return null;
-      return {
+    .map((item) => ({
         altText: item.altText || item.title || "",
         id: item.id,
         title: item.title || "",
-        url,
-      };
-    })
-    .filter((item): item is DetailImage => Boolean(item));
+        url: displayImageUrl(item),
+        error: item.variantStatus === "failed" || item.variantStatus === "missing" ? "展示图暂不可用" : "",
+      }));
 
   return {
     author: post.authorName || "星月猫友",

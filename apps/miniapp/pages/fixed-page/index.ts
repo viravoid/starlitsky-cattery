@@ -1,23 +1,32 @@
-import type { FixedPageMediaAssetData } from "@starlitsky/shared";
-import { getFixedPage, listPublicCats } from "../../utils/public-content/index";
+import type { CatData, FixedPageData, FixedPageMediaAssetData } from "@starlitsky/shared";
+import { getFixedPage, getOriginalMediaAccess, listPublicCats } from "../../utils/public-content/index";
 import { decodeRouteParam, isTimelineSinglePage, setNativeShareMenu, sharePath, shareQuery, unavailableFriendShare } from "../../utils/native-share";
 import {
   emptyFixedPageView,
   normalizeFixedPageView,
   type FixedPageViewData,
 } from "../../utils/fixed-page-content";
+import { openMediaPreview } from "../../utils/miniapp-preview";
+import { displayImageUrl, hydrateDisplayImages } from "../../utils/miniapp-image";
+import { mapFixedPageMedia } from "../../utils/fixed-page-media";
 
 interface FixedPageOptions {
   slug?: string;
 }
 
 interface FixedPageInstance {
-  data: FixedPageViewData & { shareReady: boolean };
+  data: FixedPageViewData & { shareReady: boolean; imageErrors: Record<string, string> };
+  page?: FixedPageData;
+  cats?: CatData[];
+  imageObserver?: ReturnType<typeof wx.createIntersectionObserver>;
+  attemptedImages?: Set<string>;
   shareAllowed?: boolean;
   shareVisible?: boolean;
   loadPage(slug: string): Promise<void>;
+  observeImages(): void;
+  hydrateImage(mediaId: string, force?: boolean): Promise<void>;
   retryLoad(): Promise<void>;
-  setData(data: Partial<FixedPageViewData & { shareReady: boolean }>): void;
+  setData(data: Partial<FixedPageViewData & { shareReady: boolean; imageErrors: Record<string, string> }>, callback?: () => void): void;
 }
 
 interface TapEvent {
@@ -31,7 +40,8 @@ Page({
     ...emptyFixedPageView("about"),
     isLoading: true,
     shareReady: false,
-  } as FixedPageViewData & { shareReady: boolean },
+    imageErrors: {},
+  } as FixedPageViewData & { shareReady: boolean; imageErrors: Record<string, string> },
 
   async onLoad(this: FixedPageInstance, options: FixedPageOptions) {
     setNativeShareMenu(false);
@@ -53,6 +63,7 @@ Page({
 
   onUnload(this: FixedPageInstance) {
     this.shareVisible = false;
+    this.imageObserver?.disconnect();
     setNativeShareMenu(false);
   },
 
@@ -79,11 +90,17 @@ Page({
 
   async loadPage(this: FixedPageInstance, slug: string) {
     const fallback = emptyFixedPageView(slug);
-    this.setData({ ...fallback, error: "", isLoading: true, shareReady: false, slug });
+    this.attemptedImages = new Set();
+    this.setData({ ...fallback, error: "", isLoading: true, shareReady: false, slug, imageErrors: {} });
     if (this.shareVisible) setNativeShareMenu(false);
     try {
-      const page = await getFixedPage(slug);
+      const manifest = await getFixedPage(slug, "manifest");
+      const cover = mapFixedPageMedia(slug, manifest.mediaAssets).coverMedia;
+      const initialIds = slug === "environment" || !cover ? [] : [cover.id];
+      const page = { ...manifest, mediaAssets: await hydrateDisplayImages(manifest.mediaAssets, initialIds) };
+      this.page = page;
       const cats = slug === "breeding-plan" ? (await listPublicCats({ pageSize: 100 })).items : [];
+      this.cats = cats;
       const viewData = normalizeFixedPageView(
         slug,
         page.title,
@@ -92,7 +109,7 @@ Page({
         cats,
       );
       const shareReady = this.shareAllowed === true && page.slug === slug && page.status === "published";
-      this.setData({ ...viewData, error: "", isLoading: false, shareReady, slug });
+      this.setData({ ...viewData, error: "", isLoading: false, shareReady, slug }, () => this.observeImages());
       if (this.shareVisible) setNativeShareMenu(shareReady);
       if (!isTimelineSinglePage()) wx.setNavigationBarTitle({ title: viewData.title });
     } catch (error) {
@@ -112,9 +129,54 @@ Page({
   },
 
   previewPageImage(this: FixedPageInstance, event: TapEvent) {
-    const current = event.currentTarget.dataset.url;
-    if (!current || this.data.previewUrls.length === 0) return;
-    wx.previewImage({ current, urls: this.data.previewUrls });
+    const mediaId = event.currentTarget.dataset.id;
+    const page = this.page;
+    if (!mediaId || !page) return;
+    const byId = new Map(page.mediaAssets.map((item) => [item.id, item]));
+    const ids = this.data.previewUrls.filter((id) => byId.has(id));
+    openMediaPreview(ids.map((id) => ({ id, displayUrl: displayImageUrl(byId.get(id)), label: byId.get(id)?.altText || "" })), ids.indexOf(mediaId));
+  },
+
+  observeImages(this: FixedPageInstance) {
+    this.imageObserver?.disconnect();
+    const observer = wx.createIntersectionObserver(this, { observeAll: true });
+    this.imageObserver = observer;
+    observer.relativeToViewport({ bottom: 300 }).observe(".deferred-image", (result) => {
+      if (result.intersectionRatio > 0 && result.dataset?.id) void this.hydrateImage(String(result.dataset.id));
+    });
+  },
+
+  async hydrateImage(this: FixedPageInstance, mediaId: string, force = false) {
+    const page = this.page;
+    if (!page || (!force && (displayImageUrl(page.mediaAssets.find((item) => item.id === mediaId)) || this.attemptedImages?.has(mediaId)))) return;
+    this.attemptedImages?.add(mediaId);
+    try {
+      const mediaAssets = await hydrateDisplayImages(page.mediaAssets, [mediaId], force);
+      if (this.page?.id !== page.id) return;
+      const latest = this.page;
+      const replacement = mediaAssets.find((item) => item.id === mediaId);
+      const updated = latest.mediaAssets.map((item) => item.id === mediaId && replacement ? replacement : item);
+      this.page = { ...latest, mediaAssets: updated };
+      const hasImage = displayImageUrl(replacement);
+      const imageErrors = { ...this.data.imageErrors };
+      if (hasImage) delete imageErrors[mediaId];
+      else imageErrors[mediaId] = "展示图暂不可用";
+      this.setData({ ...normalizeFixedPageView(latest.slug, latest.title, latest.contentJson, updated, this.cats ?? []), imageErrors });
+    } catch {
+      this.setData({ imageErrors: { ...this.data.imageErrors, [mediaId]: "图片加载失败" } });
+    }
+  },
+
+  retryImage(this: FixedPageInstance, event: TapEvent) {
+    const id = event.currentTarget.dataset.id;
+    if (!id) return;
+    this.attemptedImages?.delete(id);
+    void this.hydrateImage(id, true);
+  },
+
+  onImageError(this: FixedPageInstance, event: TapEvent) {
+    const id = event.currentTarget.dataset.id;
+    if (id) this.setData({ imageErrors: { ...this.data.imageErrors, [id]: "图片加载失败" } });
   },
 
   copyAccount(event: TapEvent) {
@@ -140,14 +202,15 @@ Page({
   },
 
   async openAftercareContract(this: FixedPageInstance) {
-    if (!this.data.aftercareContractUrl) return;
+    const url = await resolveContractUrl(this.data);
+    if (!url) return;
     if (["jpg", "jpeg", "png", "gif", "webp"].includes(this.data.aftercareContractExtension)) {
-      wx.previewImage({ urls: [this.data.aftercareContractUrl], current: this.data.aftercareContractUrl });
+      wx.previewImage({ urls: [url], current: url });
       return;
     }
     try {
       const tempFilePath = await downloadTempFile(
-        this.data.aftercareContractUrl,
+        url,
         this.data.aftercareContractExtension,
       );
       wx.openDocument({
@@ -164,10 +227,11 @@ Page({
   },
 
   async downloadAftercareContract(this: FixedPageInstance) {
-    if (!this.data.aftercareContractUrl) return;
+    const url = await resolveContractUrl(this.data);
+    if (!url) return;
     try {
       await downloadTempFile(
-        this.data.aftercareContractUrl,
+        url,
         this.data.aftercareContractExtension,
       );
       wx.showToast({ icon: "success", title: "合同已下载" });
@@ -176,6 +240,17 @@ Page({
     }
   },
 });
+
+async function resolveContractUrl(data: FixedPageViewData): Promise<string> {
+  if (data.aftercareContractUrl) return data.aftercareContractUrl;
+  if (!data.aftercareContractMediaId) return "";
+  try {
+    return (await getOriginalMediaAccess(data.aftercareContractMediaId)).url;
+  } catch (error) {
+    wx.showToast({ icon: "none", title: getErrorMessage(error) });
+    return "";
+  }
+}
 
 function downloadTempFile(url: string, extension: string) {
   return new Promise<string>((resolve, reject) => {

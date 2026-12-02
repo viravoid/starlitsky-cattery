@@ -30,7 +30,7 @@
           wx:key="id"
           class="{{item.removed ? 'image-wrap image-removed' : 'image-wrap'}}"
         >
-          <image class="image-tile" src="{{item.url}}" mode="aspectFill" />
+          <image class="image-tile" src="{{item.url || '../../assets/placeholder-cat.png'}}" mode="aspectFill" />
           <button
             wx:if="{{item.removed}}"
             class="restore-image"

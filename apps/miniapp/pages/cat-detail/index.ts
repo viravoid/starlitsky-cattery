@@ -1,6 +1,8 @@
 import type { CatData } from "@starlitsky/shared";
 import { getPublicCat } from "../../utils/public-content/index";
 import { resolveCatDetailFrames, type ImageFrameMode } from "../../utils/cat-presentation";
+import { hydrateDisplayImages } from "../../utils/miniapp-image";
+import { openMediaPreview } from "../../utils/miniapp-preview";
 import { decodeRouteParam, isTimelineSinglePage, setNativeShareMenu, sharePath, shareQuery, unavailableFriendShare } from "../../utils/native-share";
 
 interface DetailOptions {
@@ -20,6 +22,7 @@ interface GalleryItem {
   style: string;
   label: string;
   url: string;
+  error: string;
 }
 
 interface RatingRow {
@@ -52,6 +55,7 @@ interface CatDetailData {
   showKittenNarrative: boolean;
   gallery: string[];
   galleryItems: GalleryItem[];
+  currentIndex: number;
   id: string;
   kind: string;
   info: InfoItem[];
@@ -69,6 +73,7 @@ interface CatDetailPage {
   data: CatDetailData;
   shareVisible?: boolean;
   loadCat(id: string): Promise<void>;
+  loadGalleryWindow(index: number, force?: boolean): Promise<void>;
   retryLoad(): Promise<void>;
   setData(data: Partial<CatDetailData>): void;
 }
@@ -89,6 +94,7 @@ Page({
     showKittenNarrative: false,
     gallery: [],
     galleryItems: [],
+    currentIndex: 0,
     id: "",
     kind: "",
     info: [],
@@ -158,10 +164,11 @@ Page({
 
     this.setData({ error: "", isLoading: true });
     try {
-      const cat = await getPublicCat(id);
+      const manifest = await getPublicCat(id);
+      const cat = { ...manifest, mediaAssets: await hydrateDisplayImages(manifest.mediaAssets, manifest.mediaAssets.slice(0, 2).map((item) => item.id)) };
       const view = toDetailView(cat);
       const shareReady = cat.id === id && cat.visibility === "visible";
-      this.setData({ cat, error: "", isLoading: false, shareReady, ...view });
+      this.setData({ cat, error: "", isLoading: false, shareReady, currentIndex: 0, ...view });
       if (this.shareVisible) setNativeShareMenu(shareReady);
       if (!isTimelineSinglePage()) wx.setNavigationBarTitle({ title: cat.name });
     } catch (error) {
@@ -173,10 +180,42 @@ Page({
     await this.loadCat(this.data.id);
   },
 
+  onGalleryChange(this: CatDetailPage, event: { detail: { current: number } }) {
+    this.setData({ currentIndex: event.detail.current });
+    void this.loadGalleryWindow(event.detail.current);
+  },
+
+  async loadGalleryWindow(this: CatDetailPage, index: number, force = false) {
+    const cat = this.data.cat;
+    if (!cat) return;
+    const ids = cat.mediaAssets.slice(Math.max(0, index - 1), index + 2).map((item) => item.id);
+    try {
+      const mediaAssets = await hydrateDisplayImages(cat.mediaAssets, ids, force);
+      if (this.data.cat?.id !== cat.id) return;
+      const updated = { ...this.data.cat, mediaAssets };
+      this.setData({ cat: updated, ...toDetailView(updated) });
+    } catch {
+      const galleryItems = [...this.data.galleryItems];
+      if (galleryItems[index]) galleryItems[index] = { ...galleryItems[index], error: "展示图加载失败" };
+      this.setData({ galleryItems });
+    }
+  },
+
+  retryGalleryImage(this: CatDetailPage, event: TapEvent) {
+    const index = Number(event.currentTarget.dataset.index);
+    void this.loadGalleryWindow(index, true);
+  },
+
+  onGalleryImageError(this: CatDetailPage, event: TapEvent) {
+    const index = Number(event.currentTarget.dataset.index);
+    const galleryItems = [...this.data.galleryItems];
+    if (galleryItems[index]) galleryItems[index] = { ...galleryItems[index], url: "", error: "展示图加载失败" };
+    this.setData({ galleryItems });
+  },
+
   previewImage(this: CatDetailPage, event: TapEvent) {
-    const current = event.currentTarget.dataset.url;
-    if (!current || this.data.gallery.length === 0) return;
-    wx.previewImage({ current, urls: this.data.gallery });
+    const index = Number(event.currentTarget.dataset.index);
+    openMediaPreview(this.data.galleryItems.map((item) => ({ id: item.id, displayUrl: item.url, label: item.label })), index);
   },
 
   openQuestionnaire() {
@@ -210,9 +249,10 @@ function toDetailView(cat: CatData) {
       mode: frame.mode,
       style: frame.style,
       url: frame.url,
+      error: frame.url ? "" : "展示图暂不可用",
     };
   });
-  const gallery = galleryItems.map((item) => item.url);
+  const gallery = galleryItems.map((item) => item.url).filter(Boolean);
   const commonInfo: InfoItem[] = [
     { label: "性别", value: genderLabel(cat.gender) },
     { label: "颜色", value: cat.color || "待补充" },

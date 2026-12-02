@@ -1,8 +1,10 @@
 import type { CommunityPostCategory, CommunityPostData } from "@starlitsky/shared";
-import { listCommunityPosts, toggleCommunityPostLike } from "../../utils/public-content/index";
+import { getCommunityLitterFilters, listCommunityPosts, toggleCommunityPostLike } from "../../utils/public-content/index";
 import { getSessionState } from "../../store/session/index";
 import { loginWithWechat, logout, refreshCurrentUser } from "../../utils/session/auth";
 import { setNativeShareMenu } from "../../utils/native-share";
+import { clearFailedListImage, displayImageUrl } from "../../utils/miniapp-image";
+import { openMediaPreview } from "../../utils/miniapp-preview";
 
 interface CategoryTab {
   key: "" | CommunityPostCategory;
@@ -142,10 +144,7 @@ Page({
           litterId: this.data.activeLitterId || undefined,
           pageSize: 50,
         }),
-        listCommunityPosts({
-          category: this.data.activeCategory || undefined,
-          pageSize: 100,
-        }),
+        getCommunityLitterFilters(this.data.activeCategory || undefined),
       ]);
       this.setData({
         activeLitterLabel: deriveActiveLitterLabel(this.data.activeLitterId, filterData.items),
@@ -257,31 +256,26 @@ Page({
     const postIndex = Number(event.currentTarget.dataset.postIndex || 0);
     const imageIndex = Number(event.currentTarget.dataset.imageIndex || 0);
     const post = this.data.posts[postIndex];
-    if (!post || post.previewUrls.length === 0) return;
-    wx.previewImage({ current: post.previewUrls[imageIndex] || post.previewUrls[0], urls: post.previewUrls });
+    if (!post || post.images.length === 0) return;
+    openMediaPreview(post.images.map((image) => ({ id: image.id })), imageIndex);
+  },
+
+  onListImageError(this: CommunityPage, event: TapEvent) {
+    const postIndex = Number(event.currentTarget.dataset.postIndex);
+    const imageIndex = Number(event.currentTarget.dataset.imageIndex);
+    this.setData({ posts: clearFailedListImage(this.data.posts, postIndex, imageIndex) });
   },
 });
 
-function deriveLitterFilters(posts: CommunityPostData[]) {
+function deriveLitterFilters(litters: LitterFilter[]) {
   const filters: LitterFilter[] = [{ id: "", name: "全部窝次" }];
-  const seen = new Set<string>();
-  for (const post of posts) {
-    for (const litter of post.litters) {
-      if (seen.has(litter.id)) continue;
-      seen.add(litter.id);
-      filters.push({ id: litter.id, name: litter.name });
-    }
-  }
+  filters.push(...litters);
   return filters;
 }
 
-function deriveActiveLitterLabel(activeLitterId: string, posts: CommunityPostData[]) {
+function deriveActiveLitterLabel(activeLitterId: string, litters: LitterFilter[]) {
   if (!activeLitterId) return "全部窝次";
-  return (
-    posts
-      .flatMap((post) => post.litters)
-      .find((litter) => litter.id === activeLitterId)?.name || "全部窝次"
-  );
+  return litters.find((litter) => litter.id === activeLitterId)?.name || "全部窝次";
 }
 
 function toPostCard(post: CommunityPostData): CommunityPostCard {
@@ -290,9 +284,8 @@ function toPostCard(post: CommunityPostData): CommunityPostCard {
     .slice(0, 9)
     .map((item) => ({
       id: item.id,
-      url: item.sourceUrl || item.thumbnailUrl || "",
-    }))
-    .filter((item) => item.url);
+      url: displayImageUrl(item),
+    }));
   const likeCount = post.likeCount;
   const commentCount = post.commentCount;
   return {

@@ -1,6 +1,7 @@
 import type { MyCatData } from "@starlitsky/shared";
 import { deleteMyCat, listMyCats } from "../../utils/public-content/index";
 import { refreshCurrentUser } from "../../utils/session/auth";
+import { displayImageUrl } from "../../utils/miniapp-image";
 
 interface MyCatCard {
   color: string;
@@ -93,6 +94,11 @@ Page({
     wx.navigateTo({ url: `/pages/my-cat-detail/index?id=${encodeURIComponent(id)}` });
   },
 
+  onCardImageError(this: MyCatsPage, event: TapEvent) {
+    const id = event.currentTarget.dataset.id;
+    if (id) this.setData({ items: this.data.items.map((item) => item.id === id ? { ...item, imageUrl: "" } : item) });
+  },
+
   openNewCat() {
     wx.navigateTo({ url: "/pages/my-cat-edit/index?id=new" });
   },
@@ -132,7 +138,7 @@ function toCard(cat: MyCatData): MyCatCard {
     gender: genderLabel(cat.gender),
     genderClass: cat.gender === "female" ? "gender-pill female" : "gender-pill male",
     id: cat.id,
-    imageUrl: image?.thumbnailUrl || image?.sourceUrl || "",
+    imageUrl: displayImageUrl(image),
     litterName: cat.litter?.name || "暂无窝次信息",
     name: cat.name,
     relationship: relationshipLabel(cat.relationship),

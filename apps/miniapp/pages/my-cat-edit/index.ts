@@ -81,7 +81,7 @@ Page({
     }
 
     try {
-      const cat = await getMyCat(id);
+      const cat = await getMyCat(id, "manifest");
       this.setData({ ...toFormData(cat), error: "", isLoading: false });
     } catch (error) {
       this.setData({ error: getErrorMessage(error), isLoading: false });

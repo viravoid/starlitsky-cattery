@@ -102,7 +102,7 @@ Page({
       const options = await getCommunityPostOptions();
       let post = null;
       if (id) {
-        post = await getCommunityPost(id);
+        post = await getCommunityPost(id, "card");
         if (!post.canEdit) throw new Error("当前账号不能编辑这条动态");
       }
 

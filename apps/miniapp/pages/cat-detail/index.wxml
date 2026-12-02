@@ -8,20 +8,27 @@
   <view wx:elif="{{cat}}">
     <swiper
       class="gallery"
+      current="{{currentIndex}}"
+      bindchange="onGalleryChange"
       indicator-dots="{{galleryItems.length > 1}}"
       indicator-color="rgba(255,253,248,0.78)"
       indicator-active-color="#e7c15d"
     >
       <swiper-item wx:for="{{galleryItems}}" wx:key="id">
         <view class="hero-frame">
-          <image
+          <image wx:if="{{item.url}}"
             class="{{item.imageClass}}"
             src="{{item.url}}"
             mode="{{item.mode}}"
             style="{{item.style}}"
-            data-url="{{item.url}}"
+            data-index="{{index}}"
             bindtap="previewImage"
+            binderror="onGalleryImageError"
           />
+          <view wx:else class="hero-empty xy-soft-placeholder">
+            <text>{{item.error || '图片加载中…'}}</text>
+            <button data-index="{{index}}" bindtap="retryGalleryImage">重试</button>
+          </view>
         </view>
       </swiper-item>
       <swiper-item wx:if="{{!galleryItems.length}}">

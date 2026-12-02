@@ -15,6 +15,8 @@ import {
   type ExistingPostImage,
   type SelectedPostImage,
 } from "../../utils/community-post-images";
+import { clearFailedListImage, displayImageUrl } from "../../utils/miniapp-image";
+import { openMediaPreview } from "../../utils/miniapp-preview";
 
 interface PostCard {
   author: string;
@@ -311,8 +313,14 @@ Page({
     const postIndex = Number(event.currentTarget.dataset.postIndex || 0);
     const imageIndex = Number(event.currentTarget.dataset.imageIndex || 0);
     const post = this.data.posts[postIndex];
-    if (!post || post.previewUrls.length === 0) return;
-    wx.previewImage({ current: post.previewUrls[imageIndex] || post.previewUrls[0], urls: post.previewUrls });
+    if (!post || post.images.length === 0) return;
+    openMediaPreview(post.images.map((image) => ({ id: image.id })), imageIndex);
+  },
+
+  onListImageError(this: MyPostsPage, event: TapEvent) {
+    const postIndex = Number(event.currentTarget.dataset.postIndex);
+    const imageIndex = Number(event.currentTarget.dataset.imageIndex);
+    this.setData({ posts: clearFailedListImage(this.data.posts, postIndex, imageIndex) });
   },
 });
 
@@ -350,8 +358,7 @@ function toPostCard(post: CommunityPostData): PostCard {
   const images = post.mediaAssets
     .filter((item) => item.kind === "image")
     .slice(0, 9)
-    .map((item) => ({ id: item.id, url: item.sourceUrl || item.thumbnailUrl || "" }))
-    .filter((item) => item.url);
+    .map((item) => ({ id: item.id, url: displayImageUrl(item) }));
   return {
     author: post.authorName || "星月猫友",
     canDelete: post.canDelete,

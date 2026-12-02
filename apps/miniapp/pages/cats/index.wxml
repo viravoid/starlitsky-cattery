@@ -77,6 +77,8 @@
           wx:if="{{item.imageUrl}}"
           class="{{item.imageClass}}"
           src="{{item.imageUrl}}"
+          data-id="{{item.id}}"
+          binderror="onCardImageError"
           mode="{{item.imageMode}}"
           style="{{item.imageStyle}}"
           lazy-load="{{true}}"
