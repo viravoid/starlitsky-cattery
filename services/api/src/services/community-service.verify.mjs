@@ -150,6 +150,12 @@ try {
     motherCatId: visibleCat.id,
     visibility: "hidden",
   });
+  const publicLitter = await createLitter({
+    id: `${RUN_PREFIX}-public-litter`,
+    fatherCatId: visibleCat.id,
+    motherCatId: visibleCat.id,
+    visibility: "visible",
+  });
 
   const visiblePost = await createPost({
     id: `${RUN_PREFIX}-visible-post`,
@@ -167,6 +173,14 @@ try {
     visibility: "visible",
     catIds: [catA.id],
   });
+  await prisma.postLitter.createMany({ data: [
+    { post_id: visiblePost.id, litter_id: publicLitter.id },
+    { post_id: visiblePost.id, litter_id: litterA.id },
+  ] });
+  const publicFilters = await routeGet("/community/litter-filters?category=cattery_daily", null);
+  assert.deepEqual(publicFilters.items.map((item) => item.id), [publicLitter.id]);
+  const otherFilters = await routeGet("/community/litter-filters?category=parent_share", null);
+  assert.deepEqual(otherFilters.items, []);
   const ownHiddenPost = await createPost({
     id: `${RUN_PREFIX}-own-hidden-post`,
     authorUserId: parentA.id,

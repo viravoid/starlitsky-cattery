@@ -10,6 +10,7 @@ and device acceptance. New clients opt in with `view`:
 | `GET /cats/:id?view=manifest` | detail | Ordered gallery metadata, no image URLs |
 | `GET /fixed-pages/:slug?view=manifest` | detail | Bound media metadata, no image URLs; document links retain legacy handling |
 | `GET /community/posts?view=card` | list | At most nine signed card URLs per post |
+| `GET /community/litter-filters` | filter | Public litter IDs and names without post bodies or media |
 | `GET /community/posts/:id?view=manifest` | detail | Ordered gallery metadata, no image URLs |
 | `GET /me/cats?view=card` | list | One signed cover per cat |
 | `GET /me/cats/:id?view=manifest` | detail | Gallery metadata, timeline cards |

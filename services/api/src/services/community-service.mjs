@@ -41,6 +41,20 @@ export async function listCommunityPosts(searchParams, viewer = null) {
   };
 }
 
+export async function listCommunityLitterFilters(searchParams) {
+  const category = searchParams.get("category");
+  if (category && !CATEGORY_VALUES.has(category)) throw badRequest("category contains an unsupported value");
+  const links = await prisma.postLitter.findMany({
+    where: {
+      post: { deleted_at: null, visibility: "visible", ...(category ? { category } : {}) },
+      litter: { deleted_at: null, visibility: "visible" },
+    },
+    select: { litter: { select: { id: true, name: true } } },
+    distinct: ["litter_id"],
+  });
+  return { items: links.map((link) => link.litter).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)) };
+}
+
 export async function listAdminCommunityPosts(searchParams, user) {
   ensurePrivilegedUser(user);
   const { page, pageSize, skip, take } = parsePagination(searchParams);
