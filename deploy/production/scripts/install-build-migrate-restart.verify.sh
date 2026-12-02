@@ -66,10 +66,11 @@ run_case() {
     ENV_FILE="$root/api.env" ADMIN_BUILD_ENV_FILE="$root/admin.env" \
     RUNTIME_USER=root RUNTIME_GROUP=root DEPLOY_TEST_LOG="$root/actions.log" \
     NEW_SHA="$NEW" REVIEWED_MIGRATIONS_SHA256="$digest" OLD_CODE_COMPATIBILITY_APPROVED=1 \
+    NODE_BIN="$(command -v node)" \
     PATH="$TEST_ROOT/bin:$PATH" \
     FAIL_MIGRATION="${FAIL_MIGRATION:-0}" FAIL_NEW_RESTART="${FAIL_NEW_RESTART:-0}" FAIL_NEW_HEALTH="${FAIL_NEW_HEALTH:-0}" \
     bash "$SCRIPT_DIR/install-build-migrate-restart.sh" "$NEW" > "$root/output.log" 2>&1 || status=$?
-  [[ "$status" == "$expected" ]] || { cat "$root/output.log"; echo "$name: unexpected exit $status" >&2; exit 1; }
+  [[ "$status" == "$expected" ]] || { cat "$root/output.log" >&2; echo "$name: unexpected exit $status" >&2; exit 1; }
   [[ -f "$root/releases/$OLD/keep" && -f "$root/unknown/keep" ]] || { echo "$name: existing directory removed" >&2; exit 1; }
   echo "$root"
 }

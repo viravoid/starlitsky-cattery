@@ -12,6 +12,7 @@ LOG_DIR="${LOG_DIR:-$ROOT_DIR/logs}"
 ENV_FILE="${ENV_FILE:-/etc/starlitsky/starlitsky-api.env}"
 ADMIN_BUILD_ENV_FILE="${ADMIN_BUILD_ENV_FILE:-/etc/starlitsky/admin-build.env}"
 BUN_VERSION="${BUN_VERSION:-1.3.14}"
+NODE_BIN="${NODE_BIN:-/usr/bin/node}"
 SERVICE_NAME="${SERVICE_NAME:-starlitsky-api}"
 RUNTIME_USER="${RUNTIME_USER:-starlitsky}"
 RUNTIME_GROUP="${RUNTIME_GROUP:-starlitsky}"
@@ -123,7 +124,7 @@ npm run verify:deployment-assets
 npm run verify:production-env
 run_bun run --cwd services/api db:validate
 run_bun run --cwd services/api db:generate
-/usr/bin/node services/api/src/services/image-variant-service.verify.mjs
+"$NODE_BIN" services/api/src/services/image-variant-service.verify.mjs
 npm run build
 set -a
 # shellcheck disable=SC1090
