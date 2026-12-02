@@ -25,6 +25,25 @@ JavaScript has the intended production API URL and no unintended trial/local API
 URL. The API must be installed and built in a new immutable release directory;
 do not run `install-build-migrate-restart.sh` through `/opt/starlitsky/app`.
 
+For an existing API release, `install-build-migrate-restart.sh <new-sha>` now
+requires the new checkout to be staged at `/opt/starlitsky/releases/<new-sha>`
+and the old API to remain active through installation, generation and both
+builds. Before invocation, review every pending migration against the live
+schema and confirm that the running old API can continue using the expanded
+schema. Compute `REVIEWED_MIGRATIONS_SHA256` in the staged release with
+`find services/api/prisma/migrations -type f -name migration.sql -print0 |
+sort -z | xargs -0 sha256sum | sha256sum | cut -d ' ' -f 1`, record it in the
+release review, and pass it with `OLD_CODE_COMPATIBILITY_APPROVED=1` only
+after that review. The digest protects the reviewed migration set; it is
+not a substitute for SQL review or a database rehearsal. The script backs
+up SQLite, migrates from the staged release, then switches the API link,
+restarts and checks health plus the process release directory. On failure
+after the switch, it restores the old link and restarts the old API. It
+never rolls back an applied database migration or removes a release. First
+deploys and migrations incompatible with the running old API still require
+a separate, reviewed maintenance procedure. The independent Admin link is
+not switched by this API script.
+
 ## Approved window sequence
 
 1. Confirm the release SHA, CI, migration set, disk space, exact current API process

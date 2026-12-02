@@ -176,6 +176,7 @@ jobs:
         run: |
           npm run verify:deployment-assets
           bash -n deploy/production/scripts/*.sh
+          sudo bash deploy/production/scripts/install-build-migrate-restart.verify.sh
 
       - name: API npm audit
         run: |
