@@ -20,11 +20,13 @@ import {
 } from "../services/community-service.mjs";
 import { getCurrentUserFromRequest } from "../services/auth-service.mjs";
 import { requireAdminMutationRole, requireAuth } from "../middleware/auth.mjs";
-import { methodNotAllowed, notFound } from "../utils/errors.mjs";
+import { badRequest, methodNotAllowed, notFound } from "../utils/errors.mjs";
 import { readJsonBody } from "../utils/request.mjs";
 import { sendSuccess } from "../utils/response.mjs";
 
 export async function routeCommunityRequest(request, response, url, context) {
+  const mediaView = url.searchParams.get("view") || "legacy";
+  if (!["legacy", "card", "manifest"].includes(mediaView)) throw badRequest("Unsupported community media view");
   if (url.pathname === "/community/admin/comments") {
     const user = await requireAdminMutationRole(request, context.config);
     if (request.method === "GET") {
@@ -235,7 +237,7 @@ export async function routeCommunityRequest(request, response, url, context) {
     if (request.method === "GET") {
       const viewer = await getCurrentUserFromRequest(request, context.config);
       sendSuccess(response, {
-        data: await getCommunityPost(id, viewer),
+        data: await getCommunityPost(id, viewer, { mediaView }),
       });
       return;
     }

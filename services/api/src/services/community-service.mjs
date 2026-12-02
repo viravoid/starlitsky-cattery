@@ -3,7 +3,7 @@ import { prisma } from "../db/prisma.mjs";
 import { config } from "../config/env.mjs";
 import { badRequest, conflict, forbidden, notFound } from "../utils/errors.mjs";
 import { buildPaginationMeta, parsePagination } from "../utils/request.mjs";
-import { resolveMediaSourceUrl, resolveMediaThumbnailUrl } from "./media-delivery-service.mjs";
+import { resolveMediaSourceUrl, resolveMediaDeliveryFields } from "./media-delivery-service.mjs";
 import { completeMediaUpload, requestImageUpload } from "./media-upload-service.mjs";
 import { checkCommunityText, requestCommunityImageCheck } from "./community-content-safety.mjs";
 
@@ -32,7 +32,7 @@ export async function listCommunityPosts(searchParams, viewer = null) {
   ]);
   const publicData = await getPublicPostSupplements(
     items.map((post) => post.id),
-    { viewer },
+    { viewer, mediaView: searchParams.get("view") || "legacy" },
   );
 
   return {
@@ -97,7 +97,7 @@ export async function listAdminCommunityComments(searchParams, user) {
   };
 }
 
-export async function getCommunityPost(id, viewer = null) {
+export async function getCommunityPost(id, viewer = null, { mediaView = "legacy" } = {}) {
   const post = await prisma.post.findFirst({
     where: {
       id,
@@ -115,6 +115,7 @@ export async function getCommunityPost(id, viewer = null) {
     includeHiddenMedia: canManagePost(viewer, post),
     relationAccess,
     viewer,
+    mediaView,
   });
   return toCommunityPostDto(post, publicData);
 }
@@ -168,6 +169,7 @@ export async function listMyCommunityPosts(searchParams, user) {
       includeHiddenMedia: true,
       revealHiddenRelations: true,
       viewer: user,
+      mediaView: searchParams.get("view") || "legacy",
     },
   );
 
@@ -824,9 +826,10 @@ async function getPublicPostSupplements(
     relationAccess = null,
     revealHiddenRelations = false,
     viewer = null,
+    mediaView = "legacy",
   } = {},
 ) {
-  const mediaByPostId = await listVisiblePostMedia(postIds, { includeHiddenMedia });
+  const mediaByPostId = await listVisiblePostMedia(postIds, { includeHiddenMedia, mediaView });
   const [commentGroups, likeGroups, viewerLikes, comments] =
     postIds.length === 0
       ? [[], [], [], []]
@@ -885,7 +888,7 @@ async function getPublicPostSupplements(
   };
 }
 
-async function listVisiblePostMedia(postIds, { includeHiddenMedia = false } = {}) {
+async function listVisiblePostMedia(postIds, { includeHiddenMedia = false, mediaView = "legacy" } = {}) {
   if (postIds.length === 0) return new Map();
 
   const media = await prisma.mediaAsset.findMany({
@@ -902,6 +905,7 @@ async function listVisiblePostMedia(postIds, { includeHiddenMedia = false } = {}
       },
     },
     include: {
+      ...(mediaView !== "legacy" ? { variants: { where: { name: { in: ["card-v1", "display-v1"] } } } } : {}),
       bindings: {
         where: {
           owner_type: "post",
@@ -918,13 +922,13 @@ async function listVisiblePostMedia(postIds, { includeHiddenMedia = false } = {}
   const byPostId = new Map(postIds.map((postId) => [postId, []]));
   for (const item of media) {
     for (const binding of item.bindings) {
-      byPostId.get(binding.owner_id)?.push(toPostMediaDto(item, binding));
+      byPostId.get(binding.owner_id)?.push({ media: item, binding });
     }
   }
-  for (const items of byPostId.values()) {
-    items.sort(
-      (left, right) => left.sortOrder - right.sortOrder || left.id.localeCompare(right.id),
-    );
+  for (const [postId, items] of byPostId) {
+    items.sort((left, right) => left.binding.sort_order - right.binding.sort_order || left.media.id.localeCompare(right.media.id));
+    byPostId.set(postId, (mediaView === "card" ? items.slice(0, 9) : items)
+      .map(({ media, binding }) => toPostMediaDto(media, binding, mediaView)));
   }
   return byPostId;
 }
@@ -1053,12 +1057,11 @@ function toPublicLitterDto(litter) {
   return toRelatedLitterDto(litter);
 }
 
-function toPostMediaDto(media, binding) {
+function toPostMediaDto(media, binding, mediaView = "legacy") {
   return {
     id: media.id,
     kind: media.kind,
-    sourceUrl: resolveMediaSourceUrl(media),
-    thumbnailUrl: resolveMediaThumbnailUrl(media),
+    ...resolveMediaDeliveryFields(media, mediaView),
     title: media.title,
     altText: media.alt_text,
     mimeType: media.mime_type,

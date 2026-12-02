@@ -4,6 +4,7 @@ import {
   createCatWithKittenProfile,
   deleteCat,
   getCat,
+  listHomePreviewCats,
   listCats,
   updateCat,
 } from "../services/cat-service.mjs";
@@ -19,12 +20,17 @@ import {
   updateKittenProfile,
 } from "../services/profile-service.mjs";
 import { requireAdminMutationRole } from "../middleware/auth.mjs";
-import { methodNotAllowed, notFound } from "../utils/errors.mjs";
+import { badRequest, methodNotAllowed, notFound } from "../utils/errors.mjs";
 import { readJsonBody } from "../utils/request.mjs";
 import { sendSuccess } from "../utils/response.mjs";
 
 export async function routeCatsRequest(request, response, url, context) {
   const readOptions = await resolveCatReadOptions(request, context.config);
+  if (url.pathname === "/cats/home-preview") {
+    if (request.method !== "GET") throw methodNotAllowed();
+    sendSuccess(response, { data: await listHomePreviewCats() });
+    return;
+  }
   const breedingProfileCatId = matchNestedCatId(url.pathname, "breeding-profile");
   if (breedingProfileCatId) {
     if (request.method === "GET") {
@@ -142,8 +148,10 @@ export async function routeCatsRequest(request, response, url, context) {
 
   if (url.pathname === "/cats") {
     if (request.method === "GET") {
+      const view = url.searchParams.get("view");
+      if (view && view !== "card") throw badRequest("Unsupported cat list view");
       sendSuccess(response, {
-        data: await listCats(url.searchParams, readOptions),
+        data: await listCats(url.searchParams, { ...readOptions, view: view || "legacy" }),
       });
       return;
     }
@@ -163,8 +171,10 @@ export async function routeCatsRequest(request, response, url, context) {
 
   if (id) {
     if (request.method === "GET") {
+      const view = url.searchParams.get("view");
+      if (view && view !== "manifest") throw badRequest("Unsupported cat detail view");
       sendSuccess(response, {
-        data: await getCat(id, readOptions),
+        data: await getCat(id, { ...readOptions, view: view || "legacy" }),
       });
       return;
     }

@@ -1,7 +1,7 @@
 import { prisma } from "../db/prisma.mjs";
 import { badRequest, forbidden, notFound } from "../utils/errors.mjs";
 import { buildPaginationMeta, parsePagination } from "../utils/request.mjs";
-import { resolveMediaSourceUrl, resolveMediaThumbnailUrl } from "./media-delivery-service.mjs";
+import { resolveMediaDeliveryFields } from "./media-delivery-service.mjs";
 
 const MY_CAT_CREATE_FIELDS = [
   "name",
@@ -19,6 +19,7 @@ const RELATIONSHIP_VALUES = new Set(["owner", "co_owner", "caregiver"]);
 const OVERLAY_PREFIX = "parent-cat-profile:v1:";
 
 export async function listMyCats(searchParams, user) {
+  const mediaView = searchParams.get("view") || "legacy";
   const parentProfileId = requireActiveParentProfileId(user);
   const { page, pageSize, skip, take } = parsePagination(searchParams);
   const where = buildActiveParentCatLinkWhere(parentProfileId);
@@ -33,15 +34,15 @@ export async function listMyCats(searchParams, user) {
     }),
     prisma.parentCatLink.count({ where }),
   ]);
-  const mediaByCatId = await listVisibleCatMedia(links.map((link) => link.cat_id));
+  const mediaByCatId = await listVisibleCatMedia(links.map((link) => link.cat_id), mediaView);
 
   return {
-    items: links.map((link) => toMyCatDto(link, mediaByCatId)),
+    items: links.map((link) => toMyCatDto(link, mediaByCatId, [], { mediaView })),
     pagination: buildPaginationMeta({ page, pageSize, total }),
   };
 }
 
-export async function getMyCat(id, user) {
+export async function getMyCat(id, user, { mediaView = "legacy" } = {}) {
   const parentProfileId = requireActiveParentProfileId(user);
   const link = await prisma.parentCatLink.findFirst({
     where: {
@@ -53,8 +54,8 @@ export async function getMyCat(id, user) {
 
   if (!link) throw notFound("My cat not found");
   const [mediaByCatId, timelinePosts] = await Promise.all([
-    listVisibleCatMedia([link.cat_id]),
-    listCatTimelinePosts(link.cat_id, user),
+    listVisibleCatMedia([link.cat_id], mediaView),
+    listCatTimelinePosts(link.cat_id, user, mediaView === "manifest" ? "card" : mediaView),
   ]);
 
   return toMyCatDto(link, mediaByCatId, timelinePosts);
@@ -182,7 +183,7 @@ async function findOwnedCatLink(parentProfileId, catId) {
   return link;
 }
 
-async function listVisibleCatMedia(catIds) {
+async function listVisibleCatMedia(catIds, mediaView = "legacy") {
   if (catIds.length === 0) return new Map();
 
   const media = await prisma.mediaAsset.findMany({
@@ -199,6 +200,7 @@ async function listVisibleCatMedia(catIds) {
       },
     },
     include: {
+      ...(mediaView !== "legacy" ? { variants: { where: { name: { in: ["card-v1", "display-v1"] } } } } : {}),
       bindings: {
         where: {
           owner_type: "cat",
@@ -215,18 +217,20 @@ async function listVisibleCatMedia(catIds) {
   const byCatId = new Map(catIds.map((catId) => [catId, []]));
   for (const item of media) {
     for (const binding of item.bindings) {
-      byCatId.get(binding.owner_id)?.push(toMediaDto(item, binding));
+      byCatId.get(binding.owner_id)?.push({ media: item, binding });
     }
   }
-  for (const items of byCatId.values()) {
-    items.sort(
-      (left, right) => left.sortOrder - right.sortOrder || left.id.localeCompare(right.id),
-    );
+  for (const [catId, items] of byCatId) {
+    items.sort((left, right) => left.binding.sort_order - right.binding.sort_order || left.media.id.localeCompare(right.media.id));
+    const selected = mediaView === "card"
+      ? [items.find(({ binding, media }) => binding.usage === "cover" && media.kind === "image") ?? items.find(({ media }) => media.kind === "image")].filter(Boolean)
+      : items;
+    byCatId.set(catId, selected.map(({ media, binding }) => toMediaDto(media, binding, mediaView)));
   }
   return byCatId;
 }
 
-async function listCatTimelinePosts(catId, user) {
+async function listCatTimelinePosts(catId, user, mediaView = "legacy") {
   const posts = await prisma.post.findMany({
     where: {
       deleted_at: null,
@@ -244,7 +248,7 @@ async function listCatTimelinePosts(catId, user) {
   });
   const postIds = posts.map((post) => post.id);
   const [mediaByPostId, commentGroups, likeGroups, viewerLikes] = await Promise.all([
-    listVisiblePostMedia(postIds),
+    listVisiblePostMedia(postIds, mediaView),
     postIds.length === 0
       ? []
       : prisma.comment.groupBy({
@@ -291,7 +295,7 @@ async function listCatTimelinePosts(catId, user) {
   );
 }
 
-async function listVisiblePostMedia(postIds) {
+async function listVisiblePostMedia(postIds, mediaView = "legacy") {
   if (postIds.length === 0) return new Map();
 
   const media = await prisma.mediaAsset.findMany({
@@ -308,6 +312,7 @@ async function listVisiblePostMedia(postIds) {
       },
     },
     include: {
+      ...(mediaView !== "legacy" ? { variants: { where: { name: { in: ["card-v1", "display-v1"] } } } } : {}),
       bindings: {
         where: {
           owner_type: "post",
@@ -324,7 +329,7 @@ async function listVisiblePostMedia(postIds) {
   const byPostId = new Map(postIds.map((postId) => [postId, []]));
   for (const item of media) {
     for (const binding of item.bindings) {
-      byPostId.get(binding.owner_id)?.push(toMediaDto(item, binding));
+      byPostId.get(binding.owner_id)?.push(toMediaDto(item, binding, mediaView));
     }
   }
   for (const items of byPostId.values()) {
@@ -335,7 +340,7 @@ async function listVisiblePostMedia(postIds) {
   return byPostId;
 }
 
-function toMyCatDto(link, mediaByCatId, timelinePosts = []) {
+function toMyCatDto(link, mediaByCatId, timelinePosts = [], { mediaView = "legacy" } = {}) {
   const cat = link.cat;
   const overlay = decodeOverlay(link.note);
   return {
@@ -347,7 +352,9 @@ function toMyCatDto(link, mediaByCatId, timelinePosts = []) {
     lifecycleStatus: cat.lifecycle_status,
     personality: overlay.personality ?? cat.personality,
     visibility: cat.visibility,
-    mediaAssets: mediaByCatId.get(cat.id) ?? [],
+    mediaAssets: mediaView === "card"
+      ? selectMyCatCover(mediaByCatId.get(cat.id) ?? [])
+      : mediaByCatId.get(cat.id) ?? [],
     relationship: link.relationship,
     relationshipStartedAt: toIsoString(link.started_at),
     note: overlay.note ?? null,
@@ -356,6 +363,12 @@ function toMyCatDto(link, mediaByCatId, timelinePosts = []) {
     createdAt: toIsoString(cat.created_at),
     updatedAt: toIsoString(cat.updated_at),
   };
+}
+
+function selectMyCatCover(media) {
+  const images = media.filter((item) => item.kind === "image");
+  const cover = images.find((item) => item.usage === "cover") ?? images[0];
+  return cover ? [cover] : [];
 }
 
 function toTimelinePostDto(post, publicData) {
@@ -409,12 +422,11 @@ function toLitterDto(litter) {
   };
 }
 
-function toMediaDto(media, binding) {
+function toMediaDto(media, binding, mediaView = "legacy") {
   return {
     id: media.id,
     kind: media.kind,
-    sourceUrl: resolveMediaSourceUrl(media),
-    thumbnailUrl: resolveMediaThumbnailUrl(media),
+    ...resolveMediaDeliveryFields(media, mediaView),
     title: media.title,
     altText: media.alt_text,
     mimeType: media.mime_type,

@@ -2,6 +2,7 @@ import { prisma } from "../db/prisma.mjs";
 import { badRequest, notFound } from "../utils/errors.mjs";
 import { buildPaginationMeta, parseBooleanParam, parsePagination } from "../utils/request.mjs";
 import { resolveMediaSourceUrl, resolveMediaThumbnailUrl } from "./media-delivery-service.mjs";
+import { createPresignedGetUrl } from "./object-storage-service.mjs";
 import {
   createBreedingProfileWithClient,
   createKittenProfileWithClient,
@@ -42,6 +43,22 @@ export async function listCats(searchParams, options = {}) {
     items: items.map((cat) => toCatDto(cat, mediaByCatId, options)),
     pagination: buildPaginationMeta({ page, pageSize, total }),
   };
+}
+
+export async function listHomePreviewCats() {
+  const where = {
+    deleted_at: null,
+    visibility: "visible",
+    kitten_profile: { sale_status: { in: ["available", "reserved", "evaluating"] } },
+  };
+  const items = await prisma.cat.findMany({
+    where,
+    include: buildCatInclude({}),
+    orderBy: [{ created_at: "desc" }, { id: "asc" }],
+    take: 6,
+  });
+  const mediaByCatId = await listVisibleCatMedia(items.map((cat) => cat.id));
+  return { items: items.map((cat) => toCatDto(cat, mediaByCatId, { view: "card" })) };
 }
 
 export async function getCat(id, options = {}) {
@@ -285,6 +302,7 @@ async function listVisibleCatMedia(catIds) {
       },
     },
     include: {
+      variants: { where: { name: { in: ["card-v1", "display-v1"] } } },
       bindings: {
         where: {
           owner_type: "cat",
@@ -300,13 +318,19 @@ async function listVisibleCatMedia(catIds) {
   const byCatId = new Map(catIds.map((catId) => [catId, []]));
   for (const item of media) {
     for (const binding of item.bindings) {
-      byCatId.get(binding.owner_id)?.push(toCatMediaDto(item, binding));
+      byCatId.get(binding.owner_id)?.push({ media: item, binding });
     }
   }
   return byCatId;
 }
 
 function toCatDto(cat, mediaByCatId = new Map(), options = {}) {
+  const boundMedia = mediaByCatId.get(cat.id) ?? [];
+  const mediaAssets = options.view === "card"
+    ? selectCardMedia(cat, boundMedia).map(({ media, binding }) => toVariantCatMediaDto(media, binding, "card-v1"))
+    : options.view === "manifest"
+      ? sortBoundMedia(boundMedia).map(({ media, binding }) => toManifestCatMediaDto(media, binding))
+      : boundMedia.map(({ media, binding }) => toCatMediaDto(media, binding));
   return {
     id: cat.id,
     ...readCatPublicContentFields(cat.story_json),
@@ -327,10 +351,64 @@ function toCatDto(cat, mediaByCatId = new Map(), options = {}) {
           parentCatLinks: (cat.parent_cat_links ?? []).map(toParentCatLinkSummaryDto),
         }
       : {}),
-    mediaAssets: mediaByCatId.get(cat.id) ?? [],
+    mediaAssets,
     createdAt: toIsoString(cat.created_at),
     updatedAt: toIsoString(cat.updated_at),
     deletedAt: toIsoString(cat.deleted_at),
+  };
+}
+
+function sortBoundMedia(items) {
+  return [...items].sort((left, right) =>
+    left.binding.sort_order - right.binding.sort_order || left.media.id.localeCompare(right.media.id));
+}
+
+function selectCardMedia(cat, items) {
+  const sorted = sortBoundMedia(items).filter(({ media }) => media.kind === "image");
+  if (!sorted.length) return [];
+  const presentation = readCatPresentationFields(cat.story_json);
+  const selectedId = presentation.entryCoverSelections?.listCard?.imageId;
+  const selected = sorted.find(({ media }) => media.id === selectedId);
+  return [selected ?? sorted.find(({ binding }) => binding.usage === "cover") ?? sorted[0]];
+}
+
+function toVariantCatMediaDto(media, binding, name) {
+  const row = media.variants?.find((item) => item.name === name && item.source_checksum === media.checksum);
+  const signed = row?.status === "ready" && row.object_key && row.bucket && row.checksum
+    ? createPresignedGetUrl({ bucket: row.bucket, objectKey: row.object_key })
+    : null;
+  return {
+    id: media.id,
+    kind: media.kind,
+    sourceUrl: "",
+    thumbnailUrl: signed?.url ?? null,
+    variantStatus: row?.status ?? "missing",
+    sourceChecksum: media.checksum,
+    title: media.title,
+    altText: media.alt_text,
+    mimeType: media.mime_type,
+    width: media.width,
+    height: media.height,
+    usage: binding.usage,
+    sortOrder: binding.sort_order,
+  };
+}
+
+function toManifestCatMediaDto(media, binding) {
+  return {
+    id: media.id,
+    kind: media.kind,
+    sourceUrl: "",
+    thumbnailUrl: null,
+    sourceChecksum: media.checksum,
+    variantStatus: media.variants?.find((item) => item.name === "display-v1" && item.source_checksum === media.checksum)?.status ?? "missing",
+    title: media.title,
+    altText: media.alt_text,
+    mimeType: media.mime_type,
+    width: media.width,
+    height: media.height,
+    usage: binding.usage,
+    sortOrder: binding.sort_order,
   };
 }
 

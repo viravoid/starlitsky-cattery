@@ -20,6 +20,23 @@ export function resolveMediaThumbnailUrl(media) {
   return reference ? createPresignedGetUrl(reference).url : thumbnailUrl;
 }
 
+export function resolveMediaDeliveryFields(media, view = "legacy") {
+  if (view === "legacy" || media?.kind !== "image") {
+    return { sourceUrl: resolveMediaSourceUrl(media), thumbnailUrl: resolveMediaThumbnailUrl(media) };
+  }
+  const name = view === "card" ? "card-v1" : "display-v1";
+  const row = media.variants?.find((item) => item.name === name && item.source_checksum === media.checksum);
+  const signed = view === "card" && row?.status === "ready" && row.object_key && row.bucket && row.checksum
+    ? createPresignedGetUrl({ bucket: row.bucket, objectKey: row.object_key })
+    : null;
+  return {
+    sourceUrl: "",
+    thumbnailUrl: signed?.url ?? null,
+    sourceChecksum: media.checksum,
+    variantStatus: row?.status ?? "missing",
+  };
+}
+
 export function getManagedObjectKey(media) {
   const upload = getManagedUploadMetadata(media);
   const objectKey = upload?.objectKey;

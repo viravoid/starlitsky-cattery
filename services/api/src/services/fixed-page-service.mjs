@@ -1,7 +1,7 @@
 import { prisma } from "../db/prisma.mjs";
 import { FIXED_PAGE_DEFINITIONS, FIXED_PAGE_SLUGS } from "../content/fixed-page-definitions.mjs";
 import { badRequest, notFound } from "../utils/errors.mjs";
-import { resolveMediaSourceUrl, resolveMediaThumbnailUrl } from "./media-delivery-service.mjs";
+import { resolveMediaDeliveryFields } from "./media-delivery-service.mjs";
 
 const STATUS_VALUES = new Set(["draft", "published", "hidden"]);
 const UPDATE_FIELDS = [
@@ -22,7 +22,7 @@ export async function listFixedPages(options = {}) {
     orderBy: [{ slug: "asc" }],
   });
   const bySlug = new Map(pages.map((page) => [page.slug, page]));
-  const mediaByPageId = await listVisibleFixedPageMedia(pages.map((page) => page.id));
+  const mediaByPageId = await listVisibleFixedPageMedia(pages.map((page) => page.id), options.view);
 
   return FIXED_PAGE_DEFINITIONS.map((definition) => {
     const page = bySlug.get(definition.slug);
@@ -40,7 +40,7 @@ export async function getFixedPage(slug, options = {}) {
     return toVirtualFixedPageDto(definition);
   }
 
-  const mediaByPageId = await listVisibleFixedPageMedia([page.id]);
+  const mediaByPageId = await listVisibleFixedPageMedia([page.id], options.view);
   return toFixedPageDto(page, mediaByPageId);
 }
 
@@ -114,7 +114,7 @@ function assertFixedPageSlug(slug) {
   return FIXED_PAGE_DEFINITIONS.find((page) => page.slug === slug);
 }
 
-async function listVisibleFixedPageMedia(pageIds) {
+async function listVisibleFixedPageMedia(pageIds, view = "legacy") {
   if (pageIds.length === 0) return new Map();
 
   const media = await prisma.mediaAsset.findMany({
@@ -131,6 +131,7 @@ async function listVisibleFixedPageMedia(pageIds) {
       },
     },
     include: {
+      ...(view !== "legacy" ? { variants: { where: { name: { in: ["card-v1", "display-v1"] } } } } : {}),
       bindings: {
         where: {
           owner_type: "fixed_page",
@@ -147,7 +148,7 @@ async function listVisibleFixedPageMedia(pageIds) {
   const byPageId = new Map(pageIds.map((pageId) => [pageId, []]));
   for (const item of media) {
     for (const binding of item.bindings) {
-      byPageId.get(binding.owner_id)?.push(toFixedPageMediaDto(item, binding));
+      byPageId.get(binding.owner_id)?.push(toFixedPageMediaDto(item, binding, view));
     }
   }
   for (const items of byPageId.values()) {
@@ -193,12 +194,11 @@ function toVirtualFixedPageDto(definition) {
   };
 }
 
-function toFixedPageMediaDto(media, binding) {
+function toFixedPageMediaDto(media, binding, view = "legacy") {
   return {
     id: media.id,
     kind: media.kind,
-    sourceUrl: resolveMediaSourceUrl(media),
-    thumbnailUrl: resolveMediaThumbnailUrl(media),
+    ...resolveMediaDeliveryFields(media, view),
     title: media.title,
     altText: media.alt_text,
     mimeType: media.mime_type,
