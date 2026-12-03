@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import sharp from "sharp";
@@ -18,7 +18,6 @@ const MIME_BY_FORMAT = Object.freeze({
   png: "image/png",
   webp: "image/webp",
   gif: "image/gif",
-  heif: "image/heif",
 });
 const queue = [];
 const queuedIds = new Set();
@@ -53,6 +52,9 @@ export async function inspectImage(body, declaredMime, declaredChecksum = null) 
     throw badRequest("Invalid image byte length");
   }
   const checksum = sha256(body);
+  if (["image/heic", "image/heif"].includes(declaredMime)) {
+    throw badRequest("HEIC/HEIF is unsupported; upload JPEG or PNG");
+  }
   if (declaredChecksum && declaredChecksum.toLowerCase() !== checksum) {
     throw badRequest("Image SHA-256 does not match uploaded bytes");
   }
@@ -66,9 +68,7 @@ export async function inspectImage(body, declaredMime, declaredChecksum = null) 
   const expectedMime = MIME_BY_FORMAT[format];
   if (
     !expectedMime ||
-    (format === "heif"
-      ? !["image/heic", "image/heif"].includes(declaredMime)
-      : declaredMime !== expectedMime)
+    declaredMime !== expectedMime
   ) {
     throw badRequest("Image content format does not match MIME type");
   }
@@ -88,7 +88,6 @@ export async function inspectImage(body, declaredMime, declaredChecksum = null) 
   if (frames > MAX_FRAMES || width * height * frames > MAX_ANIMATED_PIXELS) {
     throw badRequest("Animated image exceeds the frame or pixel limit");
   }
-  if (format === "heif" && frames !== 1) throw badRequest("Multi-image HEIC/HEIF is unsupported");
   try {
     await sharp(body, { animated: true, limitInputPixels: MAX_PIXELS }).stats();
   } catch {
@@ -149,7 +148,7 @@ export async function renderImageVariant(body, info, name) {
   };
 }
 
-export async function registerImageVariants(mediaId, checksum, bucket, { local = false } = {}) {
+export async function registerImageVariants(mediaId, checksum, bucket, { local = false, retryFailed = false } = {}) {
   for (const name of Object.keys(SPECS)) {
     const extension = "auto"; // resolved format is stored after decoding; key remains immutable for this source revision.
     const objectKey = local
@@ -169,7 +168,7 @@ export async function registerImageVariants(mediaId, checksum, bucket, { local =
       update: {},
     });
   }
-  return enqueueImageVariants(mediaId);
+  return enqueueImageVariants(mediaId, { retryFailed });
 }
 
 export function enqueueImageVariants(mediaId, { retryFailed = false } = {}) {
@@ -259,30 +258,20 @@ export async function processImageVariants(mediaId, { retryFailed = false } = {}
         const baseKey = upload.provider === "local"
           ? `${mediaId}-${media.checksum}-${row.name}`
           : `media/${mediaId}/${media.checksum}/${row.name}`;
-        const destinationKey = `${baseKey}${row.attempts ? `-retry-${row.attempts + 1}` : ""}.${rendered.extension}`;
+        // A new random key for every claimed attempt prevents a stale worker or
+        // restored database counter from writing to an earlier attempt's object.
+        const destinationKey = `${baseKey}-${randomUUID()}.${rendered.extension}`;
         if (upload.provider === "local") {
           const filePath = join(localAvatarDirectory(), basename(destinationKey));
-          try {
-            await writeFile(filePath, rendered.body, { flag: "wx" });
-          } catch (error) {
-            if (error?.code !== "EEXIST") throw error;
-          }
+          await writeFile(filePath, rendered.body, { flag: "wx" });
         } else {
-          const existing = await headObject({ bucket: row.bucket, objectKey: destinationKey });
-          if (!existing.exists) {
-            try {
-              await putObject({
-                bucket: row.bucket,
-                objectKey: destinationKey,
-                body: rendered.body,
-                contentType: rendered.mime,
-                forbidOverwrite: true,
-              });
-            } catch (error) {
-              const raced = await headObject({ bucket: row.bucket, objectKey: destinationKey });
-              if (!raced.exists) throw error;
-            }
-          }
+          await putObject({
+            bucket: row.bucket,
+            objectKey: destinationKey,
+            body: rendered.body,
+            contentType: rendered.mime,
+            forbidOverwrite: true,
+          });
         }
         const stored =
           upload.provider === "local"

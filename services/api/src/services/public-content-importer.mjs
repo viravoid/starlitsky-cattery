@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, extname, isAbsolute, resolve } from "node:path";
 import { PUBLIC_CONTENT_MANIFEST } from "../content/public-content-manifest.mjs";
 import { FIXED_PAGE_SLUGS } from "../content/fixed-page-definitions.mjs";
-import { createPresignedPutUpload, headObject } from "./object-storage-service.mjs";
+import { assertCosImmutableWriteSupported, createPresignedPutUpload, headObject } from "./object-storage-service.mjs";
 import { inspectImage, registerImageVariants, waitForImageVariants, withImageInspectionSlot } from "./image-variant-service.mjs";
 import { importedImageVariantOutcome } from "./imported-image-variant-outcome.mjs";
 
@@ -883,6 +883,7 @@ async function applyCatMediaPlan({ client, manifest, plan, putObject }) {
 
 async function uploadFixedPageMediaSource({ putObject, sourceItem }) {
   if (sourceItem.kind === "image") await withImageInspectionSlot(() => inspectImage(readFileSync(sourceItem.sourceLocalPath), sourceItem.mimeType, sourceItem.checksum));
+  await assertCosImmutableWriteSupported();
   const objectKey = buildFixedPageMediaObjectKey(sourceItem);
   const storageUpload = createPresignedPutUpload({
     objectKey,
@@ -980,6 +981,7 @@ function toFixedPageMediaBindingCreateData(sourceItem) {
 
 async function uploadCatMediaSource({ putObject, sourceItem }) {
   if (sourceItem.kind === "image") await withImageInspectionSlot(() => inspectImage(readFileSync(sourceItem.sourceLocalPath), sourceItem.mimeType, sourceItem.checksum));
+  await assertCosImmutableWriteSupported();
   const objectKey = buildCatMediaObjectKey(sourceItem);
   const storageUpload = createPresignedPutUpload({
     objectKey,

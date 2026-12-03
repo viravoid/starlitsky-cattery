@@ -11,6 +11,10 @@ case "$KIND" in
   admin) RELEASES="$ROOT_DIR/admin/releases"; LINK="$ROOT_DIR/admin/current" ;;
   *) echo "Expected api or admin" >&2; exit 1 ;;
 esac
+if [[ "$KIND" == api && "${DEPLOY_LOCK_HELD:-}" != 1 ]]; then
+  exec 9>"$ROOT_DIR/.api-deploy.lock"
+  flock -n 9 || { echo "Another API deployment or link switch is in progress." >&2; exit 1; }
+fi
 TARGET="$RELEASES/$SHA"
 [[ -d "$TARGET" ]] || { echo "Release missing: $TARGET" >&2; exit 1; }
 [[ ! -e "$LINK" || -L "$LINK" ]] || { echo "Refusing to replace a non-link: $LINK" >&2; exit 1; }
