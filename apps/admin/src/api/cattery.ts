@@ -440,6 +440,9 @@ async function uploadImageForOwner({
   if (!file.type) {
     throw new Error("Image file MIME type is required");
   }
+  if (/\.(heic|heif)$/i.test(file.name) || ["image/heic", "image/heif"].includes(file.type.toLowerCase())) {
+    throw new Error("暂不支持 HEIC/HEIF，请使用 JPEG 或 PNG 图片");
+  }
 
   const dimensions =
     file.type.startsWith("image/") && (!width || !height)

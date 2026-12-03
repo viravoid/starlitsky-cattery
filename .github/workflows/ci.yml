@@ -30,6 +30,12 @@ jobs:
       - name: Install
         run: npm exec --yes --package bun@1.3.14 -- bun install --frozen-lockfile
 
+      - name: Verify deployment assets and cutover order
+        run: |
+          npm run verify:deployment-assets
+          bash -n deploy/production/scripts/*.sh
+          sudo bash deploy/production/scripts/install-build-migrate-restart.verify.sh
+
       - name: Typecheck root
         run: npm run typecheck
 
@@ -119,6 +125,9 @@ jobs:
       - name: Verify image variants
         run: npm exec --yes --package bun@1.3.14 -- bun run --cwd services/api verify:image-variants
 
+      - name: Verify historical image inventory
+        run: npm exec --yes --package bun@1.3.14 -- bun run --cwd services/api verify:historical-image-inventory
+
       - name: Verify media access
         run: npm exec --yes --package bun@1.3.14 -- bun run --cwd services/api verify:media-access
 
@@ -177,11 +186,6 @@ jobs:
           STORAGE_LEGACY_ACCESS_KEY_SECRET: ci-legacy-storage-secret-release-readiness-32-chars
           STORAGE_READ_BUCKETS_JSON: '[{"bucket":"starlitsky-ci-legacy-1234567890","provider":"lightcos","region":"ap-shanghai","endpoint":"https://starlitsky-ci-legacy-1234567890.cos.ap-shanghai.myqcloud.com","publicBaseUrl":"https://starlitsky-ci-legacy-1234567890.cos.ap-shanghai.myqcloud.com"}]'
         run: npm run verify:production-env
-
-      - name: Verify deployment assets
-        run: |
-          npm run verify:deployment-assets
-          bash -n deploy/production/scripts/*.sh
 
       - name: API npm audit
         run: |

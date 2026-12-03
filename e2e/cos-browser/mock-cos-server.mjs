@@ -35,6 +35,15 @@ const server = createServer(async (request, response) => {
     return json(response, 200, { mode: nextPutMode });
   }
 
+  if (request.method === "GET" && url.searchParams.has("versioning")) {
+    const bucket = url.pathname.split("/").filter(Boolean)[0];
+    if (!allowedBuckets.has(bucket) || !isSignedRequest(request, url)) return json(response, 403, { error: "versioning query denied" });
+    events.push({ bucket, method: "GET_VERSIONING", status: 200 });
+    response.writeHead(200, { "content-type": "application/xml" });
+    response.end("<VersioningConfiguration/>");
+    return;
+  }
+
   const target = parseTarget(url.pathname);
   if (!target || !allowedBuckets.has(target.bucket)) {
     return json(response, 404, { error: "unknown isolated test object" });
