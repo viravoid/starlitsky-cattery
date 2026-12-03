@@ -25,7 +25,7 @@ const { completeMediaUpload, expireStalePendingImageUploads, requestImageUpload 
   await import("./media-upload-service.mjs");
 const { createPendingMediaUploadMaintenance } =
   await import("./media-upload-maintenance-service.mjs");
-const { setObjectStorageTestClient, setCosSdkTestClientFactory, createPresignedPutUpload, putObject } = await import("./object-storage-service.mjs");
+const { setObjectStorageTestClient, createPresignedPutUpload, putObject } = await import("./object-storage-service.mjs");
 const { config } = await import("../config/env.mjs");
 const { inspectImage, renderImageVariant, retryImageVariants, sha256 } = await import("./image-variant-service.mjs");
 
@@ -618,12 +618,6 @@ try {
   // Inspect the actual signed request path rather than the injected storage client.
   setObjectStorageTestClient(null);
   let versioningState = "never_enabled";
-  setCosSdkTestClientFactory(() => ({
-    getBucketVersioning(_options, callback) {
-      if (versioningState === "denied") callback({ statusCode: 403, code: "AccessDenied" });
-      else callback(null, { VersioningConfiguration: versioningState === "never_enabled" ? {} : { Status: versioningState } });
-    },
-  }));
   const originalFetch = globalThis.fetch;
   const originalProvider = config.storage.provider;
   try {
@@ -638,7 +632,8 @@ try {
       const otherMime = createPresignedPutUpload({ objectKey: `verify/${provider}.jpg`, mimeType: "image/png" });
       assert.notEqual(new URL(signed.upload.url).searchParams.get("X-Amz-Signature"), new URL(otherMime.upload.url).searchParams.get("X-Amz-Signature"), "signed content type must affect the signature");
       let request;
-      globalThis.fetch = async (_url, options) => {
+      globalThis.fetch = async (url, options) => {
+        if (new URL(url).searchParams.has("versioning")) return new Response("<VersioningConfiguration/>", { status: 200 });
         request = options;
         return new Response(null, { status: 200 });
       };
@@ -648,13 +643,20 @@ try {
       const conditionalSignature = request.headers.Authorization;
       await putObject({ objectKey: `verify/${provider}.jpg`, body: fixtureJpeg, contentType: "image/jpeg" });
       assert.notEqual(request.headers.Authorization, conditionalSignature, "conditional header must change the signature");
-      globalThis.fetch = async () => new Response(null, { status: 412 });
+      globalThis.fetch = async (url) => new URL(url).searchParams.has("versioning")
+        ? new Response("<VersioningConfiguration/>", { status: 200 })
+        : new Response(null, { status: 412 });
       await assert.rejects(() => putObject({ objectKey: `verify/${provider}.jpg`, body: fixtureJpeg, contentType: "image/jpeg", forbidOverwrite: true }));
     }
     config.storage.provider = "cos";
     versioningState = "Enabled";
+    globalThis.fetch = async (url) => new URL(url).searchParams.has("versioning")
+      ? new Response(`<VersioningConfiguration><Status>${versioningState}</Status></VersioningConfiguration>`, { status: 200 })
+      : new Response(null, { status: 200 });
     await assert.rejects(() => putObject({ objectKey: "verify/versioned.jpg", body: fixtureJpeg, contentType: "image/jpeg", forbidOverwrite: true }), /versioning prevents conditional immutable writes/);
     versioningState = "denied";
+    globalThis.fetch = async (url) => new URL(url).searchParams.has("versioning")
+      ? new Response(null, { status: 403 }) : new Response(null, { status: 200 });
     await assert.rejects(() => putObject({ objectKey: "verify/denied.jpg", body: fixtureJpeg, contentType: "image/jpeg", forbidOverwrite: true }), /versioning could not be verified/);
     config.storage.provider = "unsupported";
     assert.throws(() => createPresignedPutUpload({ objectKey: "verify/nope.jpg", mimeType: "image/jpeg" }));
@@ -662,7 +664,6 @@ try {
   } finally {
     globalThis.fetch = originalFetch;
     config.storage.provider = originalProvider;
-    setCosSdkTestClientFactory(null);
   }
 
   console.info("Media upload integrity verification passed");
