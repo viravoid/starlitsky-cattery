@@ -37,6 +37,7 @@ const fixtureWebp = await sharp(fixturePng).webp().toBuffer();
 let failNextVariantPut = false;
 const deletedObjectKeys = [];
 const variantPutKeys = [];
+const variantAttemptKeys = [];
 const headRequests = [];
 const silentLogger = {
   info() {},
@@ -57,6 +58,7 @@ setObjectStorageTestClient({
     return { exists: true, body, contentLength: body.length, contentType: record.contentType };
   },
   putObject({ objectKey, body, contentType }) {
+    variantAttemptKeys.push(objectKey);
     if (failNextVariantPut && objectKey.includes("card-v1")) {
       failNextVariantPut = false;
       throw new Error("transient_variant_write_failure");
@@ -122,6 +124,15 @@ try {
     "invalid MIME should be rejected before presign",
   );
   assert.equal(await countRunMedia(), 0, "invalid MIME rejection must not create pending media");
+
+  for (const [fileName, mimeType] of [["phone.heic", "image/heic"], ["phone.heif", "image/jpeg"]]) {
+    await assert.rejects(
+      () => requestImageUpload({ fileName, mimeType, ownerId: cat.id, ownerType: "cat", sizeBytes: 100 }),
+      (error) => error?.statusCode === 400 && /HEIC\/HEIF/.test(error.message),
+      "HEIC/HEIF must be rejected before issuing an upload URL",
+    );
+  }
+  assert.equal(await countRunMedia(), 0);
 
   await assert.rejects(
     () =>
@@ -572,6 +583,9 @@ try {
   assert.equal((await prisma.mediaAsset.findUnique({ where: { id: retryUpload.media.id } })).status, "active", "variant failure must retain the original");
   assert.equal((await retryImageVariants(retryUpload.media.id)).queued, true);
   await waitFor(async () => (await prisma.mediaVariant.count({ where: { media_id: retryUpload.media.id, status: "ready" } })) === 2, { timeoutMs: 5000 });
+  const cardAttempts = variantAttemptKeys.filter((key) => key.includes(retryUpload.media.id) && key.includes("card-v1"));
+  assert.equal(cardAttempts.length, 2, "failed write must be retried once");
+  assert.equal(new Set(cardAttempts).size, 2, "retry must allocate a distinct object key");
   assert.equal(await prisma.mediaVariant.count({ where: { media_id: retryUpload.media.id } }), 2, "retry must not duplicate variant rows");
 
   const existingUpload = await requestImageUpload({
@@ -588,13 +602,12 @@ try {
   objectMetadata.set(displayKey, { exists: true, contentLength: 7, contentType: "image/jpeg", body: Buffer.from("corrupt") });
   await completeMediaUpload(existingUpload.media.id, { sizeBytes: 300 });
   await waitFor(async () => (await prisma.mediaVariant.count({ where: { media_id: existingUpload.media.id, status: { in: ["pending", "processing"] } } })) === 0, { timeoutMs: 5000 });
-  assert.equal(await prisma.mediaVariant.count({ where: { media_id: existingUpload.media.id, status: "ready" } }), 1, "valid pre-existing object should be reused");
-  assert.equal(await prisma.mediaVariant.count({ where: { media_id: existingUpload.media.id, status: "failed" } }), 1, "corrupt pre-existing object must fail validation");
+  assert.equal(await prisma.mediaVariant.count({ where: { media_id: existingUpload.media.id, status: "ready" } }), 2, "new attempt keys must avoid all pre-existing objects");
+  assert.equal(await prisma.mediaVariant.count({ where: { media_id: existingUpload.media.id, status: "failed" } }), 0);
   assert.equal(variantPutKeys.includes(cardKey) || variantPutKeys.includes(displayKey), false, "existing immutable keys must never be overwritten");
   assert.equal(objectMetadata.get(displayKey).body.toString(), "corrupt");
   const retryRequests = await Promise.all(Array.from({ length: 5 }, () => retryImageVariants(existingUpload.media.id)));
-  assert.ok(retryRequests.some((result) => result.queued), "concurrent admin retries must enqueue recovery");
-  await waitFor(async () => (await prisma.mediaVariant.count({ where: { media_id: existingUpload.media.id, status: "ready" } })) === 2, { timeoutMs: 5000 });
+  assert.ok(retryRequests.every((result) => !result.queued), "ready variants must not be retried");
   const recovered = await prisma.mediaVariant.findFirst({ where: { media_id: existingUpload.media.id, name: "display-v1" } });
   assert.notEqual(recovered.object_key, displayKey, "recovery must use a new immutable object key");
   assert.equal(objectMetadata.get(displayKey).body.toString(), "corrupt", "recovery must preserve the old object");
@@ -604,6 +617,7 @@ try {
 
   // Inspect the actual signed request path rather than the injected storage client.
   setObjectStorageTestClient(null);
+  let versioningState = "never_enabled";
   const originalFetch = globalThis.fetch;
   const originalProvider = config.storage.provider;
   try {
@@ -618,7 +632,8 @@ try {
       const otherMime = createPresignedPutUpload({ objectKey: `verify/${provider}.jpg`, mimeType: "image/png" });
       assert.notEqual(new URL(signed.upload.url).searchParams.get("X-Amz-Signature"), new URL(otherMime.upload.url).searchParams.get("X-Amz-Signature"), "signed content type must affect the signature");
       let request;
-      globalThis.fetch = async (_url, options) => {
+      globalThis.fetch = async (url, options) => {
+        if (new URL(url).searchParams.has("versioning")) return new Response("<VersioningConfiguration/>", { status: 200 });
         request = options;
         return new Response(null, { status: 200 });
       };
@@ -628,9 +643,21 @@ try {
       const conditionalSignature = request.headers.Authorization;
       await putObject({ objectKey: `verify/${provider}.jpg`, body: fixtureJpeg, contentType: "image/jpeg" });
       assert.notEqual(request.headers.Authorization, conditionalSignature, "conditional header must change the signature");
-      globalThis.fetch = async () => new Response(null, { status: 412 });
+      globalThis.fetch = async (url) => new URL(url).searchParams.has("versioning")
+        ? new Response("<VersioningConfiguration/>", { status: 200 })
+        : new Response(null, { status: 412 });
       await assert.rejects(() => putObject({ objectKey: `verify/${provider}.jpg`, body: fixtureJpeg, contentType: "image/jpeg", forbidOverwrite: true }));
     }
+    config.storage.provider = "cos";
+    versioningState = "Enabled";
+    globalThis.fetch = async (url) => new URL(url).searchParams.has("versioning")
+      ? new Response(`<VersioningConfiguration><Status>${versioningState}</Status></VersioningConfiguration>`, { status: 200 })
+      : new Response(null, { status: 200 });
+    await assert.rejects(() => putObject({ objectKey: "verify/versioned.jpg", body: fixtureJpeg, contentType: "image/jpeg", forbidOverwrite: true }), /versioning prevents conditional immutable writes/);
+    versioningState = "denied";
+    globalThis.fetch = async (url) => new URL(url).searchParams.has("versioning")
+      ? new Response(null, { status: 403 }) : new Response(null, { status: 200 });
+    await assert.rejects(() => putObject({ objectKey: "verify/denied.jpg", body: fixtureJpeg, contentType: "image/jpeg", forbidOverwrite: true }), /versioning could not be verified/);
     config.storage.provider = "unsupported";
     assert.throws(() => createPresignedPutUpload({ objectKey: "verify/nope.jpg", mimeType: "image/jpeg" }));
     await assert.rejects(() => putObject({ objectKey: "verify/nope.jpg", body: fixtureJpeg, contentType: "image/jpeg", forbidOverwrite: true }));
