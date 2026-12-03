@@ -9,7 +9,7 @@ import {
   getMedia,
   getMediaUploadRecord,
 } from "./media-service.mjs";
-import { buildObjectKey, createPresignedPutUpload, getObject, headObject } from "./object-storage-service.mjs";
+import { assertCosImmutableWriteSupported, buildObjectKey, createPresignedPutUpload, getObject, headObject } from "./object-storage-service.mjs";
 
 const ALLOWED_IMAGE_MIME_TYPES = new Set([
   "image/gif",
@@ -72,6 +72,7 @@ export async function requestImageUpload(input) {
     if (!existing.exists) { objectKey = candidate; break; }
   }
   if (!objectKey) throw badRequest("Could not allocate a new media object key");
+  await assertCosImmutableWriteSupported();
   const storageUpload = createPresignedPutUpload({ objectKey, mimeType });
 
   const mediaInput = {

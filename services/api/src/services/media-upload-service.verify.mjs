@@ -25,7 +25,7 @@ const { completeMediaUpload, expireStalePendingImageUploads, requestImageUpload 
   await import("./media-upload-service.mjs");
 const { createPendingMediaUploadMaintenance } =
   await import("./media-upload-maintenance-service.mjs");
-const { setObjectStorageTestClient, createPresignedPutUpload, putObject } = await import("./object-storage-service.mjs");
+const { setObjectStorageTestClient, setCosSdkTestClientFactory, createPresignedPutUpload, putObject } = await import("./object-storage-service.mjs");
 const { config } = await import("../config/env.mjs");
 const { inspectImage, renderImageVariant, retryImageVariants, sha256 } = await import("./image-variant-service.mjs");
 
@@ -617,6 +617,13 @@ try {
 
   // Inspect the actual signed request path rather than the injected storage client.
   setObjectStorageTestClient(null);
+  let versioningState = "never_enabled";
+  setCosSdkTestClientFactory(() => ({
+    getBucketVersioning(_options, callback) {
+      if (versioningState === "denied") callback({ statusCode: 403, code: "AccessDenied" });
+      else callback(null, { VersioningConfiguration: versioningState === "never_enabled" ? {} : { Status: versioningState } });
+    },
+  }));
   const originalFetch = globalThis.fetch;
   const originalProvider = config.storage.provider;
   try {
@@ -644,12 +651,18 @@ try {
       globalThis.fetch = async () => new Response(null, { status: 412 });
       await assert.rejects(() => putObject({ objectKey: `verify/${provider}.jpg`, body: fixtureJpeg, contentType: "image/jpeg", forbidOverwrite: true }));
     }
+    config.storage.provider = "cos";
+    versioningState = "Enabled";
+    await assert.rejects(() => putObject({ objectKey: "verify/versioned.jpg", body: fixtureJpeg, contentType: "image/jpeg", forbidOverwrite: true }), /versioning prevents conditional immutable writes/);
+    versioningState = "denied";
+    await assert.rejects(() => putObject({ objectKey: "verify/denied.jpg", body: fixtureJpeg, contentType: "image/jpeg", forbidOverwrite: true }), /versioning could not be verified/);
     config.storage.provider = "unsupported";
     assert.throws(() => createPresignedPutUpload({ objectKey: "verify/nope.jpg", mimeType: "image/jpeg" }));
     await assert.rejects(() => putObject({ objectKey: "verify/nope.jpg", body: fixtureJpeg, contentType: "image/jpeg", forbidOverwrite: true }));
   } finally {
     globalThis.fetch = originalFetch;
     config.storage.provider = originalProvider;
+    setCosSdkTestClientFactory(null);
   }
 
   console.info("Media upload integrity verification passed");

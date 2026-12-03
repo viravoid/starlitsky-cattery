@@ -68,7 +68,10 @@ be verified before any production write. Tencent COS documents that
 per-attempt keys prevent collisions between this worker's retries and
 concurrent claims, but do not protect against another principal writing the
 same key after validation. Production backfill remains blocked until bucket
-versioning and write-principal restrictions are confirmed. If versioning is
-enabled, the rollout must additionally pin a verified version ID in reads or
-enforce a write policy that prevents later writes to committed keys; a HEAD
-precheck alone is insufficient.
+versioning and write-principal restrictions are confirmed. The upload and
+backfill paths query bucket versioning before issuing signed upload URLs or
+performing conditional writes. They fail closed on 403, `Enabled`, or
+`Suspended`. If versioning is enabled, a separate version-pinned design and
+tests are required; a HEAD precheck alone is insufficient. The deployment
+operator must also restrict who can change bucket versioning and write to
+committed object keys.

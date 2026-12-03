@@ -17,6 +17,30 @@ export function setCosSdkTestClientFactory(factory) {
   testCosSdkClientFactory = factory;
 }
 
+export async function assertCosImmutableWriteSupported({ bucket } = {}) {
+  const storage = getStorageConfig({ bucket });
+  if (storage.provider !== "cos") return;
+  try {
+    const data = testObjectStorageClient?.getBucketVersioning
+      ? await testObjectStorageClient.getBucketVersioning({ bucket: storage.bucket, region: storage.region })
+      : await callCosSdk(createCosSdkClient(storage), "getBucketVersioning", {
+          Bucket: storage.bucket,
+          Region: storage.region,
+        });
+    const state = data?.VersioningConfiguration?.Status;
+    if (state === "Enabled" || state === "Suspended") {
+      throw serviceUnavailable("COS versioning prevents conditional immutable writes", { bucket: storage.bucket, versioning: state });
+    }
+    if (state) throw serviceUnavailable("Unknown COS versioning state", { bucket: storage.bucket });
+  } catch (error) {
+    if (error?.code === "SERVICE_UNAVAILABLE") throw error;
+    throw serviceUnavailable("COS versioning could not be verified before write", {
+      bucket: storage.bucket,
+      statusCode: Number(error?.statusCode) || null,
+    });
+  }
+}
+
 export function createPresignedPutUpload({ objectKey, mimeType }) {
   assertStorageObjectKey(objectKey);
   const storage = getStorageConfig();
@@ -339,6 +363,7 @@ export async function putObject({
   const storage = getStorageConfig({ bucket });
   assertStorageWriteSupported(storage);
   if (forbidOverwrite) overwriteCondition(storage);
+  if (forbidOverwrite) await assertCosImmutableWriteSupported({ bucket: storage.bucket });
   if (testObjectStorageClient?.putObject) {
     return testObjectStorageClient.putObject({
       body,

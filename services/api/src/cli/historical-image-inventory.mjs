@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { prisma } from "../db/prisma.mjs";
 import { auditHistoricalImages, auditOneImage } from "../services/historical-image-inventory.mjs";
 import { registerImageVariants } from "../services/image-variant-service.mjs";
+import { assertCosImmutableWriteSupported } from "../services/object-storage-service.mjs";
 
 const options = parseArgs(process.argv.slice(2));
 try {
@@ -71,6 +72,7 @@ async function applyPlan(options) {
     }
     try {
       const upload = asset.metadata_json.upload;
+      await assertCosImmutableWriteSupported({ bucket: upload.bucket });
       const startedAt = new Date();
       const queued = await registerImageVariants(asset.id, asset.checksum, upload.bucket, { local: upload.provider === "local", retryFailed: true });
       if (!queued) throw new Error("processing_queue_full");
