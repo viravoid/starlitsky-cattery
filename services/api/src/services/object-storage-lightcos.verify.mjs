@@ -176,6 +176,11 @@ try {
 
   let signedTargetWrite = null;
   global.fetch = async (input, init) => {
+    if (new URL(input).searchParams.has("versioning")) {
+      assert.equal(init.method, "GET");
+      assert.match(init.headers.Authorization, /AWS4-HMAC-SHA256/);
+      return new Response("<VersioningConfiguration/>", { status: 200 });
+    }
     signedTargetWrite = { input: String(input), init };
     return new Response(null, { status: 200, headers: { etag: '"target-etag"' } });
   };
@@ -200,6 +205,9 @@ try {
   for (const status of [301, 302, 307, 308]) {
     const redirectedRequests = [];
     global.fetch = async (input, init) => {
+      if (new URL(input).searchParams.has("versioning")) {
+        return new Response("<VersioningConfiguration/>", { status: 200 });
+      }
       redirectedRequests.push({ input: String(input), init });
       return new Response(null, {
         status,
