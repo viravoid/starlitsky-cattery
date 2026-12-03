@@ -13,6 +13,7 @@ import {
 import { loginWithWechat, refreshCurrentUser } from "../../utils/session/auth";
 import {
   inferPostImageMimeType,
+  isUnsupportedPostImage,
   toExistingPostImage,
   uploadPostImage,
   type ExistingPostImage,
@@ -181,7 +182,8 @@ Page({
           sizeBytes: file.size,
           tempFilePath: file.tempFilePath,
         }));
-        const selectedImages = [...this.data.selectedImages, ...images];
+        if (images.some(isUnsupportedPostImage)) showToast("暂不支持 HEIC/HEIF，请使用 JPEG 或 PNG 图片");
+        const selectedImages = [...this.data.selectedImages, ...images.filter((image) => !isUnsupportedPostImage(image))];
         this.setData({
           canAddImages: canAddImages(this.data.existingImages, selectedImages),
           selectedImages,

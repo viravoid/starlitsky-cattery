@@ -11,6 +11,7 @@ import { loginWithWechat, refreshCurrentUser } from "../../utils/session/auth";
 import { getSessionState } from "../../store/session/index";
 import {
   inferPostImageMimeType,
+  isUnsupportedPostImage,
   uploadPostImage,
   type ExistingPostImage,
   type SelectedPostImage,
@@ -217,7 +218,8 @@ Page({
           sizeBytes: file.size,
           tempFilePath: file.tempFilePath,
         }));
-        this.setData({ editSelectedImages: [...this.data.editSelectedImages, ...images] });
+        if (images.some(isUnsupportedPostImage)) showToast("暂不支持 HEIC/HEIF，请使用 JPEG 或 PNG 图片");
+        this.setData({ editSelectedImages: [...this.data.editSelectedImages, ...images.filter((image) => !isUnsupportedPostImage(image))] });
       },
       fail: (error) => {
         if (!error.errMsg?.includes("cancel")) showToast(error.errMsg || "选择图片失败");
