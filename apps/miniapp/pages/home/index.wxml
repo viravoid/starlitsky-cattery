@@ -16,7 +16,7 @@
             wx:if="{{item.imageUrl}}"
             class="hero-image"
             style="background-image: url({{item.imageUrl}});"
-            data-url="{{item.imageUrl}}"
+            data-index="{{index}}"
             bindtap="previewHeroImage"
           ></view>
           <view wx:else class="hero-placeholder xy-soft-placeholder">
@@ -125,7 +125,7 @@
         <view class="kitten-rail">
           <button wx:for="{{kittenPreview}}" wx:key="id" class="preview-card" data-id="{{item.id}}" bindtap="openKitten">
             <view class="preview-thumb">
-              <image wx:if="{{item.imageUrl}}" class="{{item.imageClass}}" src="{{item.imageUrl}}" mode="{{item.imageMode}}" style="{{item.imageStyle}}" lazy-load="{{true}}" />
+              <image wx:if="{{item.imageUrl}}" class="{{item.imageClass}}" src="{{item.imageUrl}}" mode="{{item.imageMode}}" style="{{item.imageStyle}}" lazy-load="{{true}}" data-id="{{item.id}}" binderror="onKittenImageError" />
               <view wx:else class="thumb-empty xy-soft-placeholder">
                 <image class="xy-placeholder-cat" src="../../assets/placeholder-cat.png" mode="aspectFit" />
               </view>

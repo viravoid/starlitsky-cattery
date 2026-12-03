@@ -1232,6 +1232,8 @@ module.exports = { normalizeFixedPageView };`,
     resolveCatFrame: () => null,
     resolveFixedPageFocalFrame: photoPresentation.resolveFixedPageFocalFrame,
     getFixedPageMediaUrl: () => "",
+    displayImageUrl: (media) => media?.thumbnailUrl || "",
+    originalImageUrl: (media) => media?.sourceUrl || "",
     mapFixedPageMedia: () => ({ coverMedia: null, galleryMedia: [], previewMedia: [] }),
   };
   sandbox.exports = sandbox.module.exports;
@@ -1292,6 +1294,10 @@ function evaluateCatPresentationModule(sourceText) {
   const sandbox = {
     module: { exports: {} },
     exports: {},
+    require: (name) => {
+      if (name === "./image-url") return { displayImageUrl: (media) => media?.thumbnailUrl || "" };
+      throw new Error(`Unexpected cat-presentation import: ${name}`);
+    },
   };
   sandbox.exports = sandbox.module.exports;
   vm.runInNewContext(compiled, sandbox, { filename: "cat-presentation.ts" });

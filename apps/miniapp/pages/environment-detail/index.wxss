@@ -183,3 +183,11 @@
   line-height: 1.65;
   text-align: center;
 }
+
+.image-retry {
+  margin: 12rpx auto;
+  padding: 8rpx 20rpx;
+  color: var(--xy-color-heading);
+  background: var(--xy-color-background);
+  font-size: 24rpx;
+}

@@ -13,7 +13,7 @@
 
   <view wx:else>
     <view class="profile">
-      <image wx:if="{{imageUrl}}" class="hero-image" src="{{imageUrl}}" mode="aspectFill" />
+      <image wx:if="{{imageUrl}}" class="hero-image" src="{{imageUrl}}" mode="aspectFill" binderror="onCoverImageError" />
       <view wx:else class="hero-empty xy-soft-placeholder">
         <image class="xy-placeholder-cat" src="../../assets/illustrations/curled-cat-blue.png" mode="aspectFit" />
       </view>
@@ -63,11 +63,13 @@
             wx:for-index="imageIndex"
             wx:key="id"
             class="post-image"
-            src="{{image.url}}"
+            src="{{image.url || '../../assets/placeholder-cat.png'}}"
+            lazy-load="{{true}}"
             mode="aspectFill"
             data-post-index="{{index}}"
             data-image-index="{{imageIndex}}"
             catchtap="previewPostImage"
+            binderror="onTimelineImageError"
           />
         </view>
 

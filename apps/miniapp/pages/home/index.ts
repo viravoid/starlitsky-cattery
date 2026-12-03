@@ -1,11 +1,12 @@
-import type { FixedPageMediaAssetData } from "@starlitsky/shared";
-import { getFixedPage, listPublicCats } from "../../utils/public-content/index";
+import type { FixedPageData, FixedPageMediaAssetData } from "@starlitsky/shared";
+import { getFixedPage, getHomePreviewCats } from "../../utils/public-content/index";
 import {
-  isSeekingHomeKitten,
   toPortraitPublicCatCard,
   type PublicCatCard,
 } from "../../utils/public-cat-card";
 import { setNativeShareMenu } from "../../utils/native-share";
+import { displayImageUrl, hydrateDisplayImages } from "../../utils/miniapp-image";
+import { openMediaPreview } from "../../utils/miniapp-preview";
 
 interface HomeEntry {
   desc: string;
@@ -27,6 +28,7 @@ interface HomeGroup {
 
 interface HomeHeroSlide {
   id: string;
+  mediaId: string;
   imageUrl: string;
   label: string;
 }
@@ -56,7 +58,9 @@ interface HomeData {
 
 interface HomePage {
   data: HomeData;
+  homePage?: FixedPageData;
   loadHome(): Promise<void>;
+  loadHeroWindow(index: number): Promise<void>;
   loadKittenPreview(): Promise<void>;
   onHeroChange(event: SwiperChangeEvent): void;
   updateHeroLayout(metrics?: WindowMetrics): Promise<void>;
@@ -140,9 +144,9 @@ const DEFAULT_HOME = {
   currentHeroIndex: 0,
   heroHeightStyle: "height: 75vw;",
   heroSlides: [
-    { id: "hero-1", imageUrl: "", label: "示例图片（首页轮播照片 1，待替换）" },
-    { id: "hero-2", imageUrl: "", label: "示例图片（首页轮播照片 2，待替换）" },
-    { id: "hero-3", imageUrl: "", label: "示例图片（首页轮播照片 3，待替换）" },
+    { id: "hero-1", mediaId: "", imageUrl: "", label: "示例图片（首页轮播照片 1，待替换）" },
+    { id: "hero-2", mediaId: "", imageUrl: "", label: "示例图片（首页轮播照片 2，待替换）" },
+    { id: "hero-3", mediaId: "", imageUrl: "", label: "示例图片（首页轮播照片 3，待替换）" },
   ],
   previewUrls: [],
 };
@@ -198,7 +202,11 @@ Page({
   async loadHome(this: HomePage) {
     this.setData({ error: "", isLoading: true });
     try {
-      const page = await getFixedPage("home");
+      const manifest = await getFixedPage("home", "manifest");
+      const slides = normalizeHomeSlides(manifest.contentJson, manifest.mediaAssets);
+      const mediaAssets = await hydrateDisplayImages(manifest.mediaAssets, slides.slice(0, 2).map((slide) => slide.mediaId));
+      const page = { ...manifest, mediaAssets };
+      this.homePage = page;
       this.setData({
         ...normalizeHomeContent(page.contentJson, page.mediaAssets),
         error: "",
@@ -216,9 +224,8 @@ Page({
   async loadKittenPreview(this: HomePage) {
     this.setData({ previewLoading: true });
     try {
-      const data = await listPublicCats({ pageSize: 100 });
+      const data = await getHomePreviewCats();
       const kittenPreview = data.items
-        .filter(isSeekingHomeKitten)
         .map(toPortraitPublicCatCard)
         .filter((item): item is PublicCatCard => Boolean(item))
         .slice(0, 6);
@@ -233,13 +240,32 @@ Page({
   },
 
   previewHeroImage(this: HomePage, event: TapEvent) {
-    const current = event.currentTarget.dataset.url;
-    if (!current || this.data.previewUrls.length === 0) return;
-    wx.previewImage({ current, urls: this.data.previewUrls });
+    const index = Number(event.currentTarget.dataset.index);
+    const selected = this.data.heroSlides[index];
+    const items = this.data.heroSlides.filter((slide) => slide.mediaId);
+    if (!selected?.mediaId) return;
+    openMediaPreview(items.map((slide) => ({ id: slide.mediaId, displayUrl: slide.imageUrl, label: slide.label })), items.findIndex((slide) => slide.mediaId === selected.mediaId));
   },
 
   onHeroChange(this: HomePage, event: SwiperChangeEvent) {
-    this.setData({ currentHeroIndex: event.detail.current ?? 0 });
+    const index = event.detail.current ?? 0;
+    this.setData({ currentHeroIndex: index });
+    void this.loadHeroWindow(index);
+  },
+
+  async loadHeroWindow(this: HomePage, index: number) {
+    const page = this.homePage;
+    if (!page) return;
+    const slides = normalizeHomeSlides(page.contentJson, page.mediaAssets);
+    const ids = slides.slice(Math.max(0, index - 1), index + 2).map((slide) => slide.mediaId);
+    try {
+      const mediaAssets = await hydrateDisplayImages(page.mediaAssets, ids);
+      if (this.homePage?.id !== page.id) return;
+      this.homePage = { ...page, mediaAssets };
+      this.setData(normalizeHomeImages(normalizeHomeSlides(page.contentJson, mediaAssets)));
+    } catch {
+      // The placeholder stays visible; the next swipe or pull-to-refresh retries.
+    }
   },
 
   setHeroSlide(this: HomePage, event: TapEvent) {
@@ -261,6 +287,11 @@ Page({
     if (id) {
       wx.navigateTo({ url: `/pages/cat-detail/index?id=${encodeURIComponent(id)}&kind=kittens` });
     }
+  },
+
+  onKittenImageError(this: HomePage, event: TapEvent) {
+    const id = event.currentTarget.dataset.id;
+    if (id) this.setData({ kittenPreview: this.data.kittenPreview.map((item) => item.id === id ? { ...item, imageUrl: "" } : item) });
   },
 
   openPrivacyGuide() {
@@ -318,7 +349,8 @@ function normalizeHomeSlides(value: unknown, mediaAssets: FixedPageMediaAssetDat
     const matched = imageId ? mediaById.get(imageId) : null;
     return {
       id,
-      imageUrl: matched ? matched.sourceUrl || matched.thumbnailUrl || "" : "",
+      mediaId: matched?.kind === "image" ? matched.id : "",
+      imageUrl: displayImageUrl(matched),
       label,
     };
   });

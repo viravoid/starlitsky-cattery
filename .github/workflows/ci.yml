@@ -60,6 +60,9 @@ jobs:
       - name: Verify miniapp native share
         run: npm run verify:miniapp-native-share
 
+      - name: Verify miniapp image preview requests
+        run: npm run verify:miniapp-image-preview
+
       - name: Verify local public preview isolation
         run: npm run verify:local-public-preview
 

@@ -2,6 +2,7 @@ import type { CatData, FixedPageMediaAssetData } from "@starlitsky/shared";
 import { resolveCatFrame, type ImageFrameMode } from "./cat-presentation";
 import { getFixedPageMediaUrl, mapFixedPageMedia } from "./fixed-page-media";
 import { resolveFixedPageFocalFrame } from "./fixed-page-photo-presentation";
+import { displayImageUrl, originalImageUrl } from "./image-url";
 
 export type FixedPageViewKind =
   | "about"
@@ -17,8 +18,10 @@ export type FixedPageViewKind =
 export interface PageImage {
   altText: string;
   id: string;
+  mediaId: string;
   title: string;
   url: string;
+  originalUrl: string;
 }
 
 export interface TextItem {
@@ -138,6 +141,7 @@ export interface FixedPageViewData {
   aftercareContractExtension: string;
   aftercareContractFileName: string;
   aftercareContractTitle: string;
+  aftercareContractMediaId: string;
   aftercareContractUrl: string;
   aftercareHealthItems: TextItem[];
   aftercarePromises: Array<TextItem & { icon: string }>;
@@ -220,6 +224,7 @@ const EMPTY_VIEW: FixedPageViewData = {
   aftercareContractExtension: "",
   aftercareContractFileName: "",
   aftercareContractTitle: "",
+  aftercareContractMediaId: "",
   aftercareContractUrl: "",
   aftercareHealthItems: [],
   aftercarePromises: [],
@@ -642,8 +647,8 @@ function normalizeAftercare(
 ) {
   const contractFile = isRecord(input.contractFile) ? input.contractFile : {};
   const contractMedia = resolveMediaAsset(stringOr(contractFile.assetId, ""), mediaAssets);
-  const contractUrl = contractMedia ? getFixedPageMediaUrl(contractMedia) : "";
-  const hasAsset = Boolean(contractUrl);
+  const contractUrl = originalImageUrl(contractMedia);
+  const hasAsset = Boolean(contractMedia);
   const mimeType = stringOr(contractMedia?.mimeType ?? contractFile.mimeType, "");
   const fileName = textOr(
     contractFile.fileName ?? contractMedia?.title,
@@ -660,6 +665,7 @@ function normalizeAftercare(
     aftercareContractExtension: contractExtension(fileName, mimeType),
     aftercareContractFileName: fileName,
     aftercareContractTitle: textOr(contractFile.title, "购猫合同"),
+    aftercareContractMediaId: contractMedia?.id || "",
     aftercareContractUrl: contractUrl,
     aftercareHealthItems: normalizeTextItems(
       input.healthItems,
@@ -889,7 +895,7 @@ function normalizePageImages(slug: string, mediaAssets: FixedPageMediaAssetData[
   const mapped = mapFixedPageMedia(slug, mediaAssets);
   const coverImage = slug === "environment" ? null : toPageImage(mapped.coverMedia);
   const galleryImages = mapped.galleryMedia.map(toPageImage).filter(isPageImage);
-  const previewUrls = mapped.previewMedia.map(getFixedPageMediaUrl).filter(Boolean);
+  const previewUrls = mapped.previewMedia.map((item) => item.id);
 
   return { coverImage, galleryImages, previewUrls };
 }
@@ -908,12 +914,13 @@ function resolveMediaAsset(mediaId: string, mediaAssets: FixedPageMediaAssetData
 function toPageImage(media: FixedPageMediaAssetData | null): PageImage | null {
   if (!media) return null;
   const url = getFixedPageMediaUrl(media);
-  if (!url) return null;
   return {
     altText: decodePlainTextEntities(media.altText || media.title || ""),
     id: `${media.id}:${media.usage}:${media.sortOrder}`,
+    mediaId: media.id,
     title: decodePlainTextEntities(media.title || ""),
     url,
+    originalUrl: originalImageUrl(media),
   };
 }
 
@@ -1123,7 +1130,7 @@ function ratioHeight(value: Record<string, unknown>, width: number, fallback: nu
 
 function firstCatImageUrl(cat: CatData) {
   const image = cat.mediaAssets.find((item) => item.usage === "cover") ?? cat.mediaAssets[0];
-  return image?.thumbnailUrl || image?.sourceUrl || "";
+  return displayImageUrl(image);
 }
 
 function normalizePublicCatId(value: string) {

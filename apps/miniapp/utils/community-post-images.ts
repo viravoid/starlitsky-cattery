@@ -4,6 +4,7 @@ import {
   requestCommunityPostImageUpload,
 } from "./public-content/index";
 import { getPostImageUploadAdapter } from "./community-post-images-adapter";
+import { displayImageUrl } from "./miniapp-image";
 
 export interface SelectedPostImage {
   fileName: string;
@@ -19,8 +20,7 @@ export interface ExistingPostImage {
 }
 
 export function toExistingPostImage(media: CommunityPostMediaAssetData): ExistingPostImage | null {
-  const url = media.sourceUrl || media.thumbnailUrl || "";
-  return url ? { id: media.id, removed: false, url } : null;
+  return { id: media.id, removed: false, url: displayImageUrl(media) };
 }
 
 export function inferPostImageMimeType(path: string) {
@@ -33,11 +33,16 @@ export function inferPostImageMimeType(path: string) {
   return "image/jpeg";
 }
 
+export function isUnsupportedPostImage(image: SelectedPostImage): boolean {
+  return /\.(heic|heif)$/i.test(image.fileName) || ["image/heic", "image/heif"].includes(image.mimeType.toLowerCase());
+}
+
 export async function uploadPostImage(
   postId: string,
   image: SelectedPostImage,
   sortOrder: number,
 ) {
+  if (isUnsupportedPostImage(image)) throw new Error("暂不支持 HEIC/HEIF，请使用 JPEG 或 PNG 图片");
   const adapter = getPostImageUploadAdapter();
   if (adapter?.uploadPostImage) return adapter.uploadPostImage(postId, image, sortOrder);
 

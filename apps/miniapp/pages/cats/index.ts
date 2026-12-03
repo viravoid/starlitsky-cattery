@@ -19,6 +19,7 @@ interface CatsPage {
     genderFilters: GenderFilter[];
     hasKittenFilters: boolean;
     items: CatListItem[];
+    visibleItems: CatListItem[];
     kittenStatusFilters: string[];
     litterFilters: LitterFilter[];
     studFilters: StudFilter[];
@@ -228,6 +229,15 @@ Page({
     if (!id) return;
     wx.navigateTo({
       url: `/pages/cat-detail/index?id=${encodeURIComponent(id)}&kind=${kind}`,
+    });
+  },
+
+  onCardImageError(this: CatsPage, event: TapEvent) {
+    const id = event.currentTarget.dataset.id;
+    if (!id) return;
+    this.setData({
+      items: this.data.items.map((item) => item.id === id ? { ...item, imageUrl: "" } : item),
+      visibleItems: this.data.visibleItems.map((item) => item.id === id ? { ...item, imageUrl: "" } : item),
     });
   },
 

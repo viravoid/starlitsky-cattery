@@ -30,12 +30,12 @@ function publicPreviewRequest() {
   return isLocalMiniProgramDevelopment() ? { header: { "x-local-public-preview": "1" } } : {};
 }
 
-export async function getFixedPage(slug: string) {
+export async function getFixedPage(slug: string, view: "legacy" | "card" | "manifest" = "legacy") {
   const adapter = getPublicContentAdapter();
   if (adapter?.getFixedPage) return adapter.getFixedPage(slug);
 
   const response = await get<FixedPageData>(
-    `/fixed-pages/${encodeURIComponent(slug)}`,
+    `/fixed-pages/${encodeURIComponent(slug)}${view === "legacy" ? "" : `?view=${view}`}`,
     slug === "questionnaire" ? {} : publicPreviewRequest(),
   );
   if (!response.success) throw new Error(response.message);
@@ -52,6 +52,7 @@ export async function listPublicCats(params: {
 
   const response = await get<CatListData>(
     `/cats${toSearch({
+      view: "card",
       lifecycleStatus: params.lifecycleStatus,
       pageSize: String(params.pageSize ?? 100),
       q: params.q,
@@ -66,7 +67,56 @@ export async function getPublicCat(id: string) {
   const adapter = getPublicContentAdapter();
   if (adapter?.getPublicCat) return adapter.getPublicCat(id);
 
-  const response = await get<CatData>(`/cats/${encodeURIComponent(id)}`, publicPreviewRequest());
+  const response = await get<CatData>(`/cats/${encodeURIComponent(id)}?view=manifest`, publicPreviewRequest());
+  if (!response.success) throw new Error(response.message);
+  return response.data;
+}
+
+export async function getHomePreviewCats(): Promise<{ items: CatData[] }> {
+  const adapter = getPublicContentAdapter();
+  if (adapter?.listPublicCats) {
+    const data = await adapter.listPublicCats({ pageSize: 100 });
+    return { items: data.items.filter((cat) => cat.kittenProfile && ["available", "reserved", "evaluating"].includes(cat.kittenProfile.saleStatus)).slice(0, 6) };
+  }
+  const response = await get<{ items: CatData[] }>("/cats/home-preview", publicPreviewRequest());
+  if (!response.success) throw new Error(response.message);
+  return response.data;
+}
+
+export interface MediaVariantAccess {
+  mediaId: string;
+  name: "card-v1" | "display-v1";
+  sourceChecksum: string | null;
+  status: "ready" | "pending" | "processing" | "failed" | "missing";
+  url: string | null;
+  expiresAt?: string;
+  width?: number | null;
+  height?: number | null;
+}
+
+const variantWaiters: Array<() => void> = [];
+let activeVariantRequests = 0;
+
+export async function getVariantMediaAccess(mediaIds: string[], name: "card-v1" | "display-v1") {
+  if (activeVariantRequests >= 2) await new Promise<void>((resolve) => variantWaiters.push(resolve));
+  else activeVariantRequests += 1;
+  try {
+    const response = await post<MediaVariantAccess[], { mediaIds: string[]; name: "card-v1" | "display-v1" }>(
+      "/media/variants/access", { mediaIds, name },
+    );
+    if (!response.success) throw new Error(response.message);
+    return response.data;
+  } finally {
+    const next = variantWaiters.shift();
+    if (next) next();
+    else activeVariantRequests -= 1;
+  }
+}
+
+export async function getOriginalMediaAccess(mediaId: string) {
+  const response = await get<{ mediaId: string; sourceChecksum: string | null; url: string; expiresAt: string }>(
+    `/media/${encodeURIComponent(mediaId)}/original-access`,
+  );
   if (!response.success) throw new Error(response.message);
   return response.data;
 }
@@ -77,6 +127,7 @@ export async function listMyCats(params: { pageSize?: number } = {}) {
 
   const response = await get<MyCatListData>(
     `/me/cats${toSearch({
+      view: "card",
       pageSize: String(params.pageSize ?? 100),
     })}`,
   );
@@ -84,11 +135,11 @@ export async function listMyCats(params: { pageSize?: number } = {}) {
   return response.data;
 }
 
-export async function getMyCat(id: string) {
+export async function getMyCat(id: string, view: "legacy" | "manifest" = "legacy") {
   const adapter = getPublicContentAdapter();
   if (adapter?.getMyCat) return adapter.getMyCat(id);
 
-  const response = await get<MyCatData>(`/me/cats/${encodeURIComponent(id)}`);
+  const response = await get<MyCatData>(`/me/cats/${encodeURIComponent(id)}${view === "legacy" ? "" : `?view=${view}`}`);
   if (!response.success) throw new Error(response.message);
   return response.data;
 }
@@ -137,6 +188,7 @@ export async function listCommunityPosts(
 
   const response = await get<CommunityPostListData>(
     `/community/posts${toSearch({
+      view: "card",
       catId: params.catId,
       category: params.category,
       litterId: params.litterId,
@@ -149,12 +201,28 @@ export async function listCommunityPosts(
   return response.data;
 }
 
-export async function getCommunityPost(id: string) {
+export async function getCommunityLitterFilters(category?: CommunityPostCategory | string) {
+  const adapter = getPublicContentAdapter();
+  if (adapter?.listCommunityPosts) {
+    const data = await adapter.listCommunityPosts({ category, pageSize: 100 });
+    const litters = new Map<string, { id: string; name: string }>();
+    for (const post of data.items) for (const litter of post.litters) litters.set(litter.id, { id: litter.id, name: litter.name });
+    return { items: [...litters.values()].sort((a, b) => a.name.localeCompare(b.name)) };
+  }
+  const response = await get<{ items: Array<{ id: string; name: string }> }>(
+    `/community/litter-filters${toSearch({ category })}`,
+    publicPreviewRequest(),
+  );
+  if (!response.success) throw new Error(response.message);
+  return response.data;
+}
+
+export async function getCommunityPost(id: string, view: "legacy" | "card" | "manifest" = "legacy") {
   const adapter = getPublicContentAdapter();
   if (adapter?.getCommunityPost) return adapter.getCommunityPost(id);
 
   const response = await get<CommunityPostData>(
-    `/community/posts/${encodeURIComponent(id)}`,
+    `/community/posts/${encodeURIComponent(id)}${view === "legacy" ? "" : `?view=${view}`}`,
     publicPreviewRequest(),
   );
   if (!response.success) throw new Error(response.message);
@@ -167,6 +235,7 @@ export async function listMyCommunityPosts(params: { pageSize?: number } = {}) {
 
   const response = await get<CommunityPostListData>(
     `/community/posts/mine${toSearch({
+      view: "card",
       pageSize: String(params.pageSize ?? 50),
     })}`,
   );

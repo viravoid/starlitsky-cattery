@@ -24,6 +24,7 @@ const publicContent = {
   getCommunityPost: async () => result(state.post),
   getFixedPage: async () => result(state.fixed),
   listPublicCats: async () => ({ items: [] }),
+  getHomePreviewCats: async () => ({ items: [] }),
 };
 const fixedContent = {
   emptyFixedPageView: (slug) => ({ slug, title: "猫舍介绍", error: "", isLoading: true }),
@@ -43,6 +44,9 @@ const imports = {
   "../../utils/session/auth": { refreshCurrentUser: async () => null },
   "../../store/session/index": { getSessionState: () => ({ roles: [], user: null }) },
   "../../utils/visual-qa/adapter": { configureVisualQaAdapter: () => {} },
+  "../../utils/miniapp-image": { displayImageUrl: (media) => media?.thumbnailUrl || "", hydrateDisplayImages: async (items) => items },
+  "../../utils/miniapp-preview": { openMediaPreview: () => {} },
+  "../../utils/fixed-page-media": { mapFixedPageMedia: () => ({ coverMedia: null }) },
 };
 
 const publicPages = [

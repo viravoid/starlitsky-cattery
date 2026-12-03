@@ -96,7 +96,7 @@ Page({
 
   async loadQuestionnaireContent(this: QuestionnairePage) {
     try {
-      const page = await getFixedPage("questionnaire");
+      const page = await getFixedPage("questionnaire", "manifest");
       const content = normalizeQuestionnaireContent(page.contentJson);
       this.setData({
         groups: createGroups(content),

@@ -32,17 +32,21 @@
             wx:for-item="imageSlot"
             wx:key="id"
             class="room-image-button"
+            data-id="{{imageSlot.image.mediaId}}"
             style="aspect-ratio: {{section.photoRatio}};"
           >
             <image
               wx:if="{{imageSlot.image}}"
               class="room-image {{imageSlot.imageStyle ? 'positioned-image' : ''}}"
-              src="{{imageSlot.image.url}}"
+              src="{{imageErrors[imageSlot.image.mediaId] ? '../../assets/placeholder-cat.png' : (imageSlot.image.url || '../../assets/placeholder-cat.png')}}"
+              lazy-load="{{true}}"
               mode="{{imageSlot.imageMode || 'aspectFill'}}"
               style="{{imageSlot.imageStyle}}"
-              data-url="{{imageSlot.image.url}}"
+              data-id="{{imageSlot.image.mediaId}}"
               bindtap="previewImage"
+              binderror="onImageError"
             />
+            <button wx:if="{{imageErrors[imageSlot.image.mediaId]}}" class="image-retry" data-id="{{imageSlot.image.mediaId}}" bindtap="retryImage">{{imageErrors[imageSlot.image.mediaId]}} · 重试</button>
             <view wx:else class="room-placeholder xy-soft-placeholder">
               <image class="xy-placeholder-cat" src="../../assets/placeholder-cat.png" mode="aspectFit" />
             </view>

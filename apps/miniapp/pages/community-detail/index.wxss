@@ -163,6 +163,8 @@
   background: var(--xy-gradient-cream);
 }
 
+.gallery-slot { width: 100%; min-height: 120rpx; }
+
 .single-image-grid .gallery-image {
   border-radius: 32rpx;
 }

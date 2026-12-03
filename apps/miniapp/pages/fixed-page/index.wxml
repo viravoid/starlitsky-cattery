@@ -99,17 +99,20 @@
             </view>
           </view>
           <view wx:if="{{item.images.length}}" class="feeding-image-stack">
-            <view wx:for="{{item.images}}" wx:for-item="imageSlot" wx:key="id" class="feeding-image-button">
+            <view wx:for="{{item.images}}" wx:for-item="imageSlot" wx:key="id" class="feeding-image-button deferred-image" data-id="{{imageSlot.image.mediaId}}">
               <view class="feeding-image-frame" style="aspect-ratio: {{item.photoRatio}};">
                 <image
                   wx:if="{{imageSlot.image}}"
                   class="feeding-image {{imageSlot.imageStyle ? 'positioned-image' : ''}}"
-                  src="{{imageSlot.image.url}}"
+                  src="{{imageErrors[imageSlot.image.mediaId] ? '../../assets/placeholder-cat.png' : (imageSlot.image.url || '../../assets/placeholder-cat.png')}}"
+                  lazy-load="{{true}}"
                   mode="{{imageSlot.imageMode || 'aspectFill'}}"
                   style="{{imageSlot.imageStyle}}"
-                  data-url="{{imageSlot.image.url}}"
+                  data-id="{{imageSlot.image.mediaId}}"
                   bindtap="previewPageImage"
+                  binderror="onImageError"
                 />
+                <button wx:if="{{imageErrors[imageSlot.image.mediaId]}}" class="image-retry" data-id="{{imageSlot.image.mediaId}}" bindtap="retryImage">{{imageErrors[imageSlot.image.mediaId]}} · 重试</button>
                 <view wx:else class="feeding-placeholder xy-soft-placeholder">
                   <image class="xy-placeholder-cat" src="../../assets/illustrations/curled-cat-blue.png" mode="aspectFit" />
                 </view>
@@ -411,12 +414,15 @@
     </view>
     <image
       wx:if="{{coverImage}}"
-      class="cover-image"
-      src="{{coverImage.url}}"
+      class="cover-image deferred-image"
+      src="{{imageErrors[coverImage.mediaId] ? '../../assets/placeholder-cat.png' : (coverImage.url || '../../assets/placeholder-cat.png')}}"
+      lazy-load="{{true}}"
       mode="aspectFill"
-      data-url="{{coverImage.url}}"
+      data-id="{{coverImage.mediaId}}"
       bindtap="previewPageImage"
+      binderror="onImageError"
     />
+    <button wx:if="{{coverImage && imageErrors[coverImage.mediaId]}}" class="image-retry" data-id="{{coverImage.mediaId}}" bindtap="retryImage">{{imageErrors[coverImage.mediaId]}} · 重试</button>
     <view wx:if="{{body}}" class="section">
       <view class="body-card xy-card">
         <text class="body">{{body}}</text>

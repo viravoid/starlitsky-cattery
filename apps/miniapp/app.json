@@ -17,6 +17,7 @@
     "pages/parent-onboard/index",
     "pages/cats/index",
     "pages/cat-detail/index",
+    "pages/image-preview/index",
     "pages/parent-auth/index"
   ],
   "lazyCodeLoading": "requiredComponents",
