@@ -52,7 +52,7 @@ async function applyPlan(options) {
     if (!["card_missing", "display_missing", "both_missing"].includes(planned.category)) continue;
     const asset = await prisma.mediaAsset.findUnique({
       where: { id: planned.mediaId },
-      include: { variants: true, bindings: { select: { id: true, deleted_at: true } } },
+      include: { variants: true, bindings: { select: { id: true, deleted_at: true, visibility: true } } },
     });
     if (!asset || asset.kind !== "image" || asset.deleted_at || asset.status !== "active") {
       outcomes.push(await record({ mediaId: planned.mediaId, applyStatus: "skipped", reason: "asset_changed" }));

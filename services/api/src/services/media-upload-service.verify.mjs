@@ -37,6 +37,7 @@ const fixtureWebp = await sharp(fixturePng).webp().toBuffer();
 let failNextVariantPut = false;
 const deletedObjectKeys = [];
 const variantPutKeys = [];
+const variantAttemptKeys = [];
 const headRequests = [];
 const silentLogger = {
   info() {},
@@ -57,6 +58,7 @@ setObjectStorageTestClient({
     return { exists: true, body, contentLength: body.length, contentType: record.contentType };
   },
   putObject({ objectKey, body, contentType }) {
+    variantAttemptKeys.push(objectKey);
     if (failNextVariantPut && objectKey.includes("card-v1")) {
       failNextVariantPut = false;
       throw new Error("transient_variant_write_failure");
@@ -122,6 +124,15 @@ try {
     "invalid MIME should be rejected before presign",
   );
   assert.equal(await countRunMedia(), 0, "invalid MIME rejection must not create pending media");
+
+  for (const [fileName, mimeType] of [["phone.heic", "image/heic"], ["phone.heif", "image/jpeg"]]) {
+    await assert.rejects(
+      () => requestImageUpload({ fileName, mimeType, ownerId: cat.id, ownerType: "cat", sizeBytes: 100 }),
+      (error) => error?.statusCode === 400 && /HEIC\/HEIF/.test(error.message),
+      "HEIC/HEIF must be rejected before issuing an upload URL",
+    );
+  }
+  assert.equal(await countRunMedia(), 0);
 
   await assert.rejects(
     () =>
@@ -572,6 +583,9 @@ try {
   assert.equal((await prisma.mediaAsset.findUnique({ where: { id: retryUpload.media.id } })).status, "active", "variant failure must retain the original");
   assert.equal((await retryImageVariants(retryUpload.media.id)).queued, true);
   await waitFor(async () => (await prisma.mediaVariant.count({ where: { media_id: retryUpload.media.id, status: "ready" } })) === 2, { timeoutMs: 5000 });
+  const cardAttempts = variantAttemptKeys.filter((key) => key.includes(retryUpload.media.id) && key.includes("card-v1"));
+  assert.equal(cardAttempts.length, 2, "failed write must be retried once");
+  assert.equal(new Set(cardAttempts).size, 2, "retry must allocate a distinct object key");
   assert.equal(await prisma.mediaVariant.count({ where: { media_id: retryUpload.media.id } }), 2, "retry must not duplicate variant rows");
 
   const existingUpload = await requestImageUpload({
@@ -588,13 +602,12 @@ try {
   objectMetadata.set(displayKey, { exists: true, contentLength: 7, contentType: "image/jpeg", body: Buffer.from("corrupt") });
   await completeMediaUpload(existingUpload.media.id, { sizeBytes: 300 });
   await waitFor(async () => (await prisma.mediaVariant.count({ where: { media_id: existingUpload.media.id, status: { in: ["pending", "processing"] } } })) === 0, { timeoutMs: 5000 });
-  assert.equal(await prisma.mediaVariant.count({ where: { media_id: existingUpload.media.id, status: "ready" } }), 1, "valid pre-existing object should be reused");
-  assert.equal(await prisma.mediaVariant.count({ where: { media_id: existingUpload.media.id, status: "failed" } }), 1, "corrupt pre-existing object must fail validation");
+  assert.equal(await prisma.mediaVariant.count({ where: { media_id: existingUpload.media.id, status: "ready" } }), 2, "new attempt keys must avoid all pre-existing objects");
+  assert.equal(await prisma.mediaVariant.count({ where: { media_id: existingUpload.media.id, status: "failed" } }), 0);
   assert.equal(variantPutKeys.includes(cardKey) || variantPutKeys.includes(displayKey), false, "existing immutable keys must never be overwritten");
   assert.equal(objectMetadata.get(displayKey).body.toString(), "corrupt");
   const retryRequests = await Promise.all(Array.from({ length: 5 }, () => retryImageVariants(existingUpload.media.id)));
-  assert.ok(retryRequests.some((result) => result.queued), "concurrent admin retries must enqueue recovery");
-  await waitFor(async () => (await prisma.mediaVariant.count({ where: { media_id: existingUpload.media.id, status: "ready" } })) === 2, { timeoutMs: 5000 });
+  assert.ok(retryRequests.every((result) => !result.queued), "ready variants must not be retried");
   const recovered = await prisma.mediaVariant.findFirst({ where: { media_id: existingUpload.media.id, name: "display-v1" } });
   assert.notEqual(recovered.object_key, displayKey, "recovery must use a new immutable object key");
   assert.equal(objectMetadata.get(displayKey).body.toString(), "corrupt", "recovery must preserve the old object");

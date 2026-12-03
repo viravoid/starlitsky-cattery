@@ -46,7 +46,7 @@ function asset(id, overrides = {}) {
     size_bytes: original.length,
     mime_type: "image/jpeg",
     metadata_json: { upload: { objectKey: "original", bucket: "bucket" } },
-    bindings: [{ id: `binding-${id}`, deleted_at: null }],
+    bindings: [{ id: `binding-${id}`, deleted_at: null, visibility: "visible" }],
     variants: [variant("card-v1", "card", card), variant("display-v1", "display", display)],
     ...overrides,
   };
@@ -57,6 +57,15 @@ assert.equal((await auditOneImage(asset("card", { variants: [variant("display-v1
 assert.equal((await auditOneImage(asset("display", { variants: [variant("card-v1", "card", card)] }), storage)).category, "display_missing");
 assert.equal((await auditOneImage(asset("both", { variants: [] }), storage)).category, "both_missing");
 assert.equal((await auditOneImage(asset("metadata", { metadata_json: null }), storage)).category, "metadata_insufficient");
+const corruptKnown = await auditOneImage(asset("eabd2079-a1ca-4772-a70c-e10736b533a9", {
+  bindings: [{ id: "hidden", deleted_at: null, visibility: "hidden" }],
+}), storage);
+assert.equal(corruptKnown.category, "quarantined_corrupt_png");
+assert.equal(corruptKnown.visibleBindingCount, 0);
+const missingHistoricalChecksum = await auditOneImage(asset("7360238e-6956-4d04-a4fa-415eb3fcb744", { checksum: null }), storage);
+assert.equal(missingHistoricalChecksum.category, "quarantined_missing_historical_checksum");
+assert.equal(missingHistoricalChecksum.observedCurrentSha256, sha256(original));
+assert.match(missingHistoricalChecksum.observedChecksumMeaning, /not the historical upload checksum/);
 assert.equal((await auditOneImage(asset("missing", { metadata_json: { upload: { objectKey: "absent", bucket: "bucket" } } }), storage)).category, "original_missing");
 assert.equal((await auditOneImage(asset("checksum", { checksum: "0".repeat(64) }), storage)).category, "original_checksum_failed");
 const stale = asset("stale", { variants: [{ ...variant("card-v1", "card", card), source_checksum: "old" }] });
@@ -79,6 +88,8 @@ assert.equal(report.totalImages, 3);
 assert.equal(report.counts.complete, 1);
 assert.equal(report.counts.both_missing, 1);
 assert.equal(report.counts.metadata_insufficient, 1);
+assert.equal(report.estimatedVariantCount, 2);
+assert.ok(report.estimatedVariantBytes > 0);
 assert.equal(calls, 3);
 const previous = new Map(report.assets.map((row) => [row.mediaId, row]));
 const resumed = await auditHistoricalImages({ client, ...storage, pageSize: 2, previous });

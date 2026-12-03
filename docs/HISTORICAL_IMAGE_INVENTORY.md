@@ -24,16 +24,28 @@ options to keep the run read-only, writing only a summary to stdout.
 
 The report categories are `complete`, `card_missing`, `display_missing`,
 `both_missing`, `original_missing`, `original_checksum_failed`,
-`metadata_insufficient`, `variant_inconsistent`, and `deleted`. The failure
+`metadata_insufficient`, `variant_inconsistent`, `deleted`,
+`quarantined_corrupt_png`, and `quarantined_missing_historical_checksum`. The failure
 list includes non-backfillable records. A missing original, checksum mismatch,
 failed variant, or ready database row with a missing/corrupt COS object must be
 investigated; the tool does not silently replace it.
 
+The two quarantined IDs are `eabd2079-a1ca-4772-a70c-e10736b533a9` (known
+corrupt 1×1 PNG) and `7360238e-6956-4d04-a4fa-415eb3fcb744` (96×96 PNG
+without a historical checksum). The latter reports `observedCurrentSha256`
+only after a fresh read and decode; it is the digest of bytes read during this
+audit, not a reconstructed upload checksum. Neither record enters apply.
+`visibleBindingCount` must be zero for the corrupt PNG before public rollout.
+The report includes HEAD/GET status, decoded dimensions, estimated variant
+count and rendered byte estimate. Rendered bytes do not include COS metadata
+or replication overhead.
+
 An **apply** run is a separate production change and requires explicit user
 authorization, a fresh dry-run plan, and a verified backup/rollback procedure.
 It accepts only records whose current audit still proves the original valid
-and one or both variant rows missing. It uses Phase 1's conditional immutable
-object writes, records per-image outcomes in an append-only checkpoint, and
+and one or both variant rows missing. It uses a fresh random object key for
+each claimed processing attempt, verifies the stored object before advancing
+the database pointer, records per-image outcomes in an append-only checkpoint, and
 re-audits each result. A repeated run rechecks current state and skips images
 already complete. Example only; do not execute without authorization:
 
@@ -48,4 +60,12 @@ The apply path does not repair metadata-deficient assets or corrupt ready
 variants automatically. Original objects are never written by this tool.
 Production's `media_variants` migration and working `sharp` installation are
 required before the inventory CLI can run there. COS bucket versioning must
-be verified before any original upload with the Phase 1 service.
+be verified before any production write. Tencent COS documents that
+`x-cos-forbid-overwrite` is ineffective when versioning is enabled. Random
+per-attempt keys prevent collisions between this worker's retries and
+concurrent claims, but do not protect against another principal writing the
+same key after validation. Production backfill remains blocked until bucket
+versioning and write-principal restrictions are confirmed. If versioning is
+enabled, the rollout must additionally pin a verified version ID in reads or
+enforce a write policy that prevents later writes to committed keys; a HEAD
+precheck alone is insufficient.
