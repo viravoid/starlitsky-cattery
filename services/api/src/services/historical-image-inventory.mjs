@@ -227,7 +227,9 @@ export function summarizeHistoricalImages(results) {
     counts[row.category] = (counts[row.category] ?? 0) + 1;
     originalBytes += row.sourceBytes ?? 0;
     staleVariantCount += row.staleVariantCount;
-    estimatedVariantBytes += row.estimatedVariantBytes ?? 0;
+    if (["card_missing", "display_missing", "both_missing", "retryable_variant_failure"].includes(row.category)) {
+      estimatedVariantBytes += row.estimatedVariantBytes ?? 0;
+    }
     estimatedVariantCount += NAMES.filter((name) => ["missing", "failed"].includes(row.variants?.[name]?.status) &&
       ["card_missing", "display_missing", "both_missing", "retryable_variant_failure"].includes(row.category)).length;
   }
