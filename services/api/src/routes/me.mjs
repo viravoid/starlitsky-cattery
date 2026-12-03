@@ -6,11 +6,13 @@ import {
   listMyCats,
   updateMyCat,
 } from "../services/my-cats-service.mjs";
-import { methodNotAllowed, notFound } from "../utils/errors.mjs";
+import { badRequest, methodNotAllowed, notFound } from "../utils/errors.mjs";
 import { readJsonBody } from "../utils/request.mjs";
 import { sendSuccess } from "../utils/response.mjs";
 
 export async function routeMeRequest(request, response, url, context) {
+  const mediaView = url.searchParams.get("view") || "legacy";
+  if (!["legacy", "card", "manifest"].includes(mediaView)) throw badRequest("Unsupported my-cat media view");
   if (url.pathname === "/me/cats") {
     if (request.method === "GET") {
       const user = await requireAuth(request, context.config);
@@ -36,7 +38,7 @@ export async function routeMeRequest(request, response, url, context) {
     if (request.method === "GET") {
       const user = await requireAuth(request, context.config);
       sendSuccess(response, {
-        data: await getMyCat(catId, user),
+        data: await getMyCat(catId, user, { mediaView }),
       });
       return;
     }

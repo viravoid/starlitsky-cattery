@@ -1,17 +1,19 @@
 import { getFixedPage, listFixedPages, updateFixedPage } from "../services/fixed-page-service.mjs";
 import { requireAdminMutationRole } from "../middleware/auth.mjs";
 import { getCurrentUserFromRequest } from "../services/auth-service.mjs";
-import { methodNotAllowed, notFound } from "../utils/errors.mjs";
+import { badRequest, methodNotAllowed, notFound } from "../utils/errors.mjs";
 import { readJsonBody } from "../utils/request.mjs";
 import { sendSuccess } from "../utils/response.mjs";
 
 export async function routeFixedPagesRequest(request, response, url, context) {
   const readOptions = await resolveFixedPageReadOptions(request, context.config);
+  const view = url.searchParams.get("view") || "legacy";
+  if (!["legacy", "card", "manifest"].includes(view)) throw badRequest("Unsupported fixed-page view");
 
   if (url.pathname === "/fixed-pages") {
     if (request.method === "GET") {
       sendSuccess(response, {
-        data: await listFixedPages(readOptions),
+        data: await listFixedPages({ ...readOptions, view }),
       });
       return;
     }
@@ -23,7 +25,7 @@ export async function routeFixedPagesRequest(request, response, url, context) {
   if (slug) {
     if (request.method === "GET") {
       sendSuccess(response, {
-        data: await getFixedPage(slug, readOptions),
+        data: await getFixedPage(slug, { ...readOptions, view }),
       });
       return;
     }

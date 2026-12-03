@@ -11,12 +11,30 @@ import {
 } from "../services/media-service.mjs";
 import { completeMediaUpload, requestImageUpload } from "../services/media-upload-service.mjs";
 import { retryImageVariants } from "../services/image-variant-service.mjs";
+import { getMediaOriginalAccess, getMediaVariantAccess } from "../services/media-access-service.mjs";
+import { getCurrentUserFromRequest } from "../services/auth-service.mjs";
 import { requireAdminMutationRole } from "../middleware/auth.mjs";
 import { methodNotAllowed, notFound } from "../utils/errors.mjs";
 import { readJsonBody } from "../utils/request.mjs";
 import { sendSuccess } from "../utils/response.mjs";
 
 export async function routeMediaRequest(request, response, url, context) {
+  if (url.pathname === "/media/variants/access") {
+    if (request.method !== "POST") throw methodNotAllowed();
+    const user = await getCurrentUserFromRequest(request, context.config);
+    const body = await readJsonBody(request);
+    sendSuccess(response, { data: await getMediaVariantAccess(body.mediaIds, body.name, user) });
+    return;
+  }
+
+  const originalAccessRoute = url.pathname.match(/^\/media\/([^/]+)\/original-access$/);
+  if (originalAccessRoute) {
+    if (request.method !== "GET") throw methodNotAllowed();
+    const user = await getCurrentUserFromRequest(request, context.config);
+    sendSuccess(response, { data: await getMediaOriginalAccess(decodeURIComponent(originalAccessRoute[1]), user) });
+    return;
+  }
+
   const bindingRoute = matchMediaBindingRoute(url.pathname);
   if (bindingRoute) {
     if (bindingRoute.bindingId) {

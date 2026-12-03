@@ -96,11 +96,11 @@ export function createPresignedPutUpload({ objectKey, mimeType }) {
   };
 }
 
-export function createPresignedGetUrl({ objectKey, bucket }) {
+export function createPresignedGetUrl({ objectKey, bucket, maxExpiresSeconds = 3600 }) {
   assertStorageObjectKey(objectKey);
   const storage = getStorageConfig({ bucket });
   const now = new Date();
-  const expiresSeconds = Math.min(storage.readExpiresSeconds, 3600);
+  const expiresSeconds = Math.min(storage.readExpiresSeconds, maxExpiresSeconds, 3600);
 
   const url =
     storage.provider === LIGHTCOS_PROVIDER

@@ -20,6 +20,7 @@
     "verify:media-upload": "node src/services/media-upload-service.verify.mjs",
     "verify:image-variants": "node src/services/image-variant-service.verify.mjs",
     "verify:historical-image-inventory": "node src/services/historical-image-inventory.verify.mjs",
+    "verify:media-access": "node src/services/media-access-service.verify.mjs",
     "verify:private-cos-read": "node src/services/private-cos-read-delivery.verify.mjs",
     "verify:cos-migration": "node src/services/object-storage-lightcos.verify.mjs && node src/services/lightcos-read-probe.verify.mjs && node src/services/cos-migration-service.verify.mjs && node src/services/offline-image-inventory.verify.mjs",
     "verify:fixed-page-media": "node src/services/fixed-page-media-service.verify.mjs",

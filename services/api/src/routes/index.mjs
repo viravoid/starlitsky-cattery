@@ -68,6 +68,7 @@ export async function routeRequest(request, response, context) {
     url.pathname.startsWith("/community/admin/posts/") ||
     url.pathname === "/community/admin/comments" ||
     url.pathname === "/community/post-options" ||
+    url.pathname === "/community/litter-filters" ||
     url.pathname === "/community/posts" ||
     url.pathname.startsWith("/community/posts/")
   ) {

@@ -133,6 +133,8 @@ export interface CatMediaAssetData {
   kind: string;
   sourceUrl: string;
   thumbnailUrl: string | null;
+  sourceChecksum?: string | null;
+  variantStatus?: "ready" | "pending" | "processing" | "failed" | "missing";
   title: string | null;
   altText: string | null;
   mimeType?: string | null;
