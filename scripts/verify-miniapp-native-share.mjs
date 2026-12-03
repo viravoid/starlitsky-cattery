@@ -39,6 +39,8 @@ const imports = {
   "../../utils/public-content/index": publicContent,
   "../../utils/fixed-page-content": fixedContent,
   "../../utils/cat-presentation": { resolveCatDetailFrames: () => [], resolveCatFrame: () => null },
+  "../../utils/miniapp-image": { displayImageUrl: (media) => media?.thumbnailUrl || "", originalImageUrl: (media) => media?.sourceUrl || "" },
+  "../../utils/miniapp-preview": { previewOriginalImage: () => {} },
   "../../utils/public-cat-card": { isSeekingHomeKitten: () => false, toPublicCatCard: () => null },
   "../../utils/session/auth": { refreshCurrentUser: async () => null },
   "../../store/session/index": { getSessionState: () => ({ roles: [], user: null }) },

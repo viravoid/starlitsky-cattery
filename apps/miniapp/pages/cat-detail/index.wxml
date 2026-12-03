@@ -16,10 +16,11 @@
         <view class="hero-frame">
           <image
             class="{{item.imageClass}}"
-            src="{{item.url}}"
+            src="{{item.url || '../../assets/placeholder-cat.png'}}"
+            lazy-load="{{true}}"
             mode="{{item.mode}}"
             style="{{item.style}}"
-            data-url="{{item.url}}"
+            data-url="{{item.originalUrl}}"
             bindtap="previewImage"
           />
         </view>

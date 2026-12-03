@@ -31,7 +31,8 @@
               wx:for-index="imageIndex"
               wx:key="id"
               class="post-image"
-              src="{{image.url}}"
+              src="{{image.url || '../../assets/placeholder-cat.png'}}"
+              lazy-load="{{true}}"
               mode="widthFix"
               data-post-index="{{postIndex}}"
               data-image-index="{{imageIndex}}"
@@ -91,7 +92,7 @@
                 wx:key="id"
                 class="{{item.removed ? 'edit-image-wrap edit-image-removed' : 'edit-image-wrap'}}"
               >
-                <image class="edit-image-tile" src="{{item.url}}" mode="aspectFill" />
+                <image class="edit-image-tile" src="{{item.url || '../../assets/placeholder-cat.png'}}" mode="aspectFill" />
                 <button
                   wx:if="{{item.removed}}"
                   class="edit-restore-image"

@@ -57,6 +57,9 @@ jobs:
       - name: Verify miniapp native runtime
         run: npm run verify:miniapp-native-runtime
 
+      - name: Verify miniapp thumbnail loading
+        run: npm run verify:miniapp-thumbnail-loading
+
       - name: Verify miniapp native share
         run: npm run verify:miniapp-native-share
 

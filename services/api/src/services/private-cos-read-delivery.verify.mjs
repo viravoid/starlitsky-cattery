@@ -31,6 +31,7 @@ const { getCommunityPost } = await import("./community-service.mjs");
 const { getFixedPage } = await import("./fixed-page-service.mjs");
 const { getMedia, updateMedia } = await import("./media-service.mjs");
 const { getMyCat } = await import("./my-cats-service.mjs");
+const { resolveMediaThumbnailUrl } = await import("./media-delivery-service.mjs");
 
 const RUN_PREFIX = "verify-private-cos-read";
 const NEW_STORAGE_HOST = "verify-new-bucket.cos.ap-shanghai.myqcloud.com";
@@ -43,6 +44,7 @@ const STORED_SOURCE_URL = `https://${OLD_STORAGE_HOST}/${encodePath(MANAGED_OBJE
 await cleanup();
 
 try {
+  assert.equal(resolveMediaThumbnailUrl({ source_url: STORED_SOURCE_URL, thumbnail_url: `${STORED_SOURCE_URL}?old-signature=1` }), null);
   const signedGet = createPresignedGetUrl({ objectKey: MANAGED_OBJECT_KEY });
   const signedGetUrl = new URL(signedGet.url);
   assert.equal(signedGet.method, "GET", "read presign should describe GET semantics");

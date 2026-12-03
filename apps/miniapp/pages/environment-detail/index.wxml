@@ -37,10 +37,11 @@
             <image
               wx:if="{{imageSlot.image}}"
               class="room-image {{imageSlot.imageStyle ? 'positioned-image' : ''}}"
-              src="{{imageSlot.image.url}}"
+              src="{{imageSlot.image.url || '../../assets/placeholder-cat.png'}}"
+              lazy-load="{{true}}"
               mode="{{imageSlot.imageMode || 'aspectFill'}}"
               style="{{imageSlot.imageStyle}}"
-              data-url="{{imageSlot.image.url}}"
+              data-url="{{imageSlot.image.originalUrl}}"
               bindtap="previewImage"
             />
             <view wx:else class="room-placeholder xy-soft-placeholder">

@@ -1,4 +1,5 @@
 import type { FixedPageMediaAssetData } from "@starlitsky/shared";
+import { displayImageUrl } from "./miniapp-image";
 
 export const ENVIRONMENT_MEDIA_USAGES = {
   maternity: "environment:maternity",
@@ -16,7 +17,7 @@ const ENVIRONMENT_MEDIA_USAGE_VALUES = Object.values(
 ) as EnvironmentMediaUsage[];
 
 export function mapFixedPageMedia(slug: string, mediaAssets: FixedPageMediaLike[] = []) {
-  const images = mediaAssets.filter((item) => item.kind === "image" && getFixedPageMediaUrl(item));
+  const images = mediaAssets.filter((item) => item.kind === "image");
   const sortedImages = [...images].sort(compareFixedPageMedia);
   const coverMedia = selectCoverMedia(slug, sortedImages);
   const environmentSlots = {
@@ -52,7 +53,7 @@ export function mapFixedPageMedia(slug: string, mediaAssets: FixedPageMediaLike[
 }
 
 export function getFixedPageMediaUrl(media: FixedPageMediaLike) {
-  return media.sourceUrl || media.thumbnailUrl || "";
+  return media.kind === "image" ? displayImageUrl(media) : media.sourceUrl || "";
 }
 
 function selectCoverMedia(slug: string, images: FixedPageMediaLike[]) {
@@ -77,8 +78,8 @@ function dedupeFixedPageMedia(items: FixedPageMediaLike[]) {
   const seen = new Set<string>();
   const result: FixedPageMediaLike[] = [];
   for (const item of items) {
-    const key = getFixedPageMediaUrl(item);
-    if (!key || seen.has(key)) continue;
+    const key = item.id;
+    if (seen.has(key)) continue;
     seen.add(key);
     result.push(item);
   }

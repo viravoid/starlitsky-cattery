@@ -1,6 +1,8 @@
 import type { CommunityPostData } from "@starlitsky/shared";
 import { listCommunityPosts, toggleCommunityPostLike } from "../../utils/public-content/index";
 import { loginWithWechat, refreshCurrentUser } from "../../utils/session/auth";
+import { displayImageUrl, originalImageUrl } from "../../utils/miniapp-image";
+import { previewOriginalImage } from "../../utils/miniapp-preview";
 
 interface LinkedOptions {
   catId?: string;
@@ -130,7 +132,7 @@ Page({
     const imageIndex = Number(event.currentTarget.dataset.imageIndex || 0);
     const post = this.data.posts[postIndex];
     if (!post || post.previewUrls.length === 0) return;
-    wx.previewImage({ current: post.previewUrls[imageIndex] || post.previewUrls[0], urls: post.previewUrls });
+    previewOriginalImage(post.previewUrls[imageIndex] || "");
   },
 });
 
@@ -138,8 +140,8 @@ function toPostCard(post: CommunityPostData): PostCard {
   const images = post.mediaAssets
     .filter((item) => item.kind === "image")
     .slice(0, 9)
-    .map((item) => ({ id: item.id, url: item.sourceUrl || item.thumbnailUrl || "" }))
-    .filter((item) => item.url);
+    .map((item) => ({ id: item.id, url: displayImageUrl(item), originalUrl: originalImageUrl(item) }))
+    .filter((item) => item.originalUrl);
   return {
     author: post.authorName || "星月猫友",
     category: categoryLabel(post.category),
@@ -154,7 +156,7 @@ function toPostCard(post: CommunityPostData): PostCard {
     likedByMe: post.likedByMe,
     linkedCats: post.cats.map((cat) => ({ id: cat.id, name: cat.name })),
     linkedLitters: post.litters.map((litter) => ({ id: litter.id, name: litter.name })),
-    previewUrls: images.map((image) => image.url),
+    previewUrls: images.map((image) => image.originalUrl),
     roleLabel: roleLabel(post.authorRole),
   };
 }

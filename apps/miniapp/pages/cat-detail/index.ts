@@ -1,6 +1,8 @@
 import type { CatData } from "@starlitsky/shared";
 import { getPublicCat } from "../../utils/public-content/index";
 import { resolveCatDetailFrames, type ImageFrameMode } from "../../utils/cat-presentation";
+import { originalImageUrl } from "../../utils/miniapp-image";
+import { previewOriginalImage } from "../../utils/miniapp-preview";
 import { decodeRouteParam, isTimelineSinglePage, setNativeShareMenu, sharePath, shareQuery, unavailableFriendShare } from "../../utils/native-share";
 
 interface DetailOptions {
@@ -20,6 +22,7 @@ interface GalleryItem {
   style: string;
   label: string;
   url: string;
+  originalUrl: string;
 }
 
 interface RatingRow {
@@ -175,8 +178,7 @@ Page({
 
   previewImage(this: CatDetailPage, event: TapEvent) {
     const current = event.currentTarget.dataset.url;
-    if (!current || this.data.gallery.length === 0) return;
-    wx.previewImage({ current, urls: this.data.gallery });
+    previewOriginalImage(current);
   },
 
   openQuestionnaire() {
@@ -210,9 +212,10 @@ function toDetailView(cat: CatData) {
       mode: frame.mode,
       style: frame.style,
       url: frame.url,
+      originalUrl: originalImageUrl(media),
     };
   });
-  const gallery = galleryItems.map((item) => item.url);
+  const gallery = galleryItems.map((item) => item.originalUrl).filter(Boolean);
   const commonInfo: InfoItem[] = [
     { label: "性别", value: genderLabel(cat.gender) },
     { label: "颜色", value: cat.color || "待补充" },

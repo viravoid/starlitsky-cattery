@@ -3,6 +3,8 @@ import { listCommunityPosts, toggleCommunityPostLike } from "../../utils/public-
 import { getSessionState } from "../../store/session/index";
 import { loginWithWechat, logout, refreshCurrentUser } from "../../utils/session/auth";
 import { setNativeShareMenu } from "../../utils/native-share";
+import { displayImageUrl, originalImageUrl } from "../../utils/miniapp-image";
+import { previewOriginalImage } from "../../utils/miniapp-preview";
 
 interface CategoryTab {
   key: "" | CommunityPostCategory;
@@ -258,7 +260,7 @@ Page({
     const imageIndex = Number(event.currentTarget.dataset.imageIndex || 0);
     const post = this.data.posts[postIndex];
     if (!post || post.previewUrls.length === 0) return;
-    wx.previewImage({ current: post.previewUrls[imageIndex] || post.previewUrls[0], urls: post.previewUrls });
+    previewOriginalImage(post.previewUrls[imageIndex] || "");
   },
 });
 
@@ -290,9 +292,10 @@ function toPostCard(post: CommunityPostData): CommunityPostCard {
     .slice(0, 9)
     .map((item) => ({
       id: item.id,
-      url: item.sourceUrl || item.thumbnailUrl || "",
+      url: displayImageUrl(item),
+      originalUrl: originalImageUrl(item),
     }))
-    .filter((item) => item.url);
+    .filter((item) => item.originalUrl);
   const likeCount = post.likeCount;
   const commentCount = post.commentCount;
   return {
@@ -313,7 +316,7 @@ function toPostCard(post: CommunityPostData): CommunityPostCard {
     linkedCats: post.cats.map((cat) => ({ id: cat.id, name: cat.name })),
     linkedLitters: post.litters.map((litter) => ({ id: litter.id, name: litter.name })),
     meta: `${commentCount} 条评论 · ${likeCount} 个喜欢`,
-    previewUrls: images.map((image) => image.url),
+    previewUrls: images.map((image) => image.originalUrl),
     roleLabel: authorRoleLabel(post.authorRole),
   };
 }

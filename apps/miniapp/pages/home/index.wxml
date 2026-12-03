@@ -16,7 +16,7 @@
             wx:if="{{item.imageUrl}}"
             class="hero-image"
             style="background-image: url({{item.imageUrl}});"
-            data-url="{{item.imageUrl}}"
+            data-url="{{item.originalUrl}}"
             bindtap="previewHeroImage"
           ></view>
           <view wx:else class="hero-placeholder xy-soft-placeholder">

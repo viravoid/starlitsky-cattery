@@ -6,6 +6,8 @@ import {
   type PublicCatCard,
 } from "../../utils/public-cat-card";
 import { setNativeShareMenu } from "../../utils/native-share";
+import { displayImageUrl, originalImageUrl } from "../../utils/miniapp-image";
+import { previewOriginalImage } from "../../utils/miniapp-preview";
 
 interface HomeEntry {
   desc: string;
@@ -29,6 +31,7 @@ interface HomeHeroSlide {
   id: string;
   imageUrl: string;
   label: string;
+  originalUrl?: string;
 }
 
 interface HomeData {
@@ -234,8 +237,7 @@ Page({
 
   previewHeroImage(this: HomePage, event: TapEvent) {
     const current = event.currentTarget.dataset.url;
-    if (!current || this.data.previewUrls.length === 0) return;
-    wx.previewImage({ current, urls: this.data.previewUrls });
+    previewOriginalImage(current);
   },
 
   onHeroChange(this: HomePage, event: SwiperChangeEvent) {
@@ -318,14 +320,15 @@ function normalizeHomeSlides(value: unknown, mediaAssets: FixedPageMediaAssetDat
     const matched = imageId ? mediaById.get(imageId) : null;
     return {
       id,
-      imageUrl: matched ? matched.sourceUrl || matched.thumbnailUrl || "" : "",
+      imageUrl: displayImageUrl(matched),
+      originalUrl: originalImageUrl(matched),
       label,
     };
   });
 }
 
 function normalizeHomeImages(heroSlides: HomeHeroSlide[]) {
-  const urls = heroSlides.map((item) => item.imageUrl).filter(Boolean);
+  const urls = heroSlides.map((item) => item.originalUrl || "").filter(Boolean);
   return {
     hasHeroImages: urls.length > 0,
     heroSlides,

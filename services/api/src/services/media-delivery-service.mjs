@@ -14,10 +14,21 @@ export function resolveMediaSourceUrl(media) {
 export function resolveMediaThumbnailUrl(media) {
   const thumbnailUrl = media?.thumbnail_url;
   if (!thumbnailUrl) return null;
-  if (thumbnailUrl === media?.source_url) return resolveMediaSourceUrl(media);
+  if (sameStoredObject(thumbnailUrl, media?.source_url)) return null;
 
   const reference = inferManagedStorageReference(thumbnailUrl);
   return reference ? createPresignedGetUrl(reference).url : thumbnailUrl;
+}
+
+function sameStoredObject(left, right) {
+  if (!right) return false;
+  try {
+    const a = new URL(left);
+    const b = new URL(right);
+    return a.origin === b.origin && a.pathname === b.pathname;
+  } catch {
+    return left === right;
+  }
 }
 
 export function getManagedObjectKey(media) {

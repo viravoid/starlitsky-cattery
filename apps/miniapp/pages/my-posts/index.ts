@@ -15,6 +15,8 @@ import {
   type ExistingPostImage,
   type SelectedPostImage,
 } from "../../utils/community-post-images";
+import { displayImageUrl, originalImageUrl } from "../../utils/miniapp-image";
+import { previewOriginalImage } from "../../utils/miniapp-preview";
 
 interface PostCard {
   author: string;
@@ -312,7 +314,7 @@ Page({
     const imageIndex = Number(event.currentTarget.dataset.imageIndex || 0);
     const post = this.data.posts[postIndex];
     if (!post || post.previewUrls.length === 0) return;
-    wx.previewImage({ current: post.previewUrls[imageIndex] || post.previewUrls[0], urls: post.previewUrls });
+    previewOriginalImage(post.previewUrls[imageIndex] || "");
   },
 });
 
@@ -350,8 +352,8 @@ function toPostCard(post: CommunityPostData): PostCard {
   const images = post.mediaAssets
     .filter((item) => item.kind === "image")
     .slice(0, 9)
-    .map((item) => ({ id: item.id, url: item.sourceUrl || item.thumbnailUrl || "" }))
-    .filter((item) => item.url);
+    .map((item) => ({ id: item.id, url: displayImageUrl(item), originalUrl: originalImageUrl(item) }))
+    .filter((item) => item.originalUrl);
   return {
     author: post.authorName || "星月猫友",
     canDelete: post.canDelete,
@@ -371,7 +373,7 @@ function toPostCard(post: CommunityPostData): PostCard {
       retryableMediaIds.length ? "图片检测失败或超时，可重新检测" :
       statuses.includes("pending") ? "图片检测中" : "待管理员审核",
     retryableMediaIds,
-    previewUrls: images.map((image) => image.url),
+    previewUrls: images.map((image) => image.originalUrl),
   };
 }
 

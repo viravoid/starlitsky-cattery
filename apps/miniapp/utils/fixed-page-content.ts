@@ -2,6 +2,7 @@ import type { CatData, FixedPageMediaAssetData } from "@starlitsky/shared";
 import { resolveCatFrame, type ImageFrameMode } from "./cat-presentation";
 import { getFixedPageMediaUrl, mapFixedPageMedia } from "./fixed-page-media";
 import { resolveFixedPageFocalFrame } from "./fixed-page-photo-presentation";
+import { displayImageUrl, originalImageUrl } from "./miniapp-image";
 
 export type FixedPageViewKind =
   | "about"
@@ -19,6 +20,7 @@ export interface PageImage {
   id: string;
   title: string;
   url: string;
+  originalUrl: string;
 }
 
 export interface TextItem {
@@ -642,7 +644,7 @@ function normalizeAftercare(
 ) {
   const contractFile = isRecord(input.contractFile) ? input.contractFile : {};
   const contractMedia = resolveMediaAsset(stringOr(contractFile.assetId, ""), mediaAssets);
-  const contractUrl = contractMedia ? getFixedPageMediaUrl(contractMedia) : "";
+  const contractUrl = originalImageUrl(contractMedia);
   const hasAsset = Boolean(contractUrl);
   const mimeType = stringOr(contractMedia?.mimeType ?? contractFile.mimeType, "");
   const fileName = textOr(
@@ -889,7 +891,7 @@ function normalizePageImages(slug: string, mediaAssets: FixedPageMediaAssetData[
   const mapped = mapFixedPageMedia(slug, mediaAssets);
   const coverImage = slug === "environment" ? null : toPageImage(mapped.coverMedia);
   const galleryImages = mapped.galleryMedia.map(toPageImage).filter(isPageImage);
-  const previewUrls = mapped.previewMedia.map(getFixedPageMediaUrl).filter(Boolean);
+  const previewUrls = mapped.previewMedia.map(originalImageUrl).filter(Boolean);
 
   return { coverImage, galleryImages, previewUrls };
 }
@@ -908,12 +910,12 @@ function resolveMediaAsset(mediaId: string, mediaAssets: FixedPageMediaAssetData
 function toPageImage(media: FixedPageMediaAssetData | null): PageImage | null {
   if (!media) return null;
   const url = getFixedPageMediaUrl(media);
-  if (!url) return null;
   return {
     altText: decodePlainTextEntities(media.altText || media.title || ""),
     id: `${media.id}:${media.usage}:${media.sortOrder}`,
     title: decodePlainTextEntities(media.title || ""),
     url,
+    originalUrl: originalImageUrl(media),
   };
 }
 
@@ -1123,7 +1125,7 @@ function ratioHeight(value: Record<string, unknown>, width: number, fallback: nu
 
 function firstCatImageUrl(cat: CatData) {
   const image = cat.mediaAssets.find((item) => item.usage === "cover") ?? cat.mediaAssets[0];
-  return image?.thumbnailUrl || image?.sourceUrl || "";
+  return displayImageUrl(image);
 }
 
 function normalizePublicCatId(value: string) {

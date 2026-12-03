@@ -104,10 +104,11 @@
                 <image
                   wx:if="{{imageSlot.image}}"
                   class="feeding-image {{imageSlot.imageStyle ? 'positioned-image' : ''}}"
-                  src="{{imageSlot.image.url}}"
+                  src="{{imageSlot.image.url || '../../assets/placeholder-cat.png'}}"
+                  lazy-load="{{true}}"
                   mode="{{imageSlot.imageMode || 'aspectFill'}}"
                   style="{{imageSlot.imageStyle}}"
-                  data-url="{{imageSlot.image.url}}"
+                  data-url="{{imageSlot.image.originalUrl}}"
                   bindtap="previewPageImage"
                 />
                 <view wx:else class="feeding-placeholder xy-soft-placeholder">
@@ -412,9 +413,10 @@
     <image
       wx:if="{{coverImage}}"
       class="cover-image"
-      src="{{coverImage.url}}"
+      src="{{coverImage.url || '../../assets/placeholder-cat.png'}}"
+      lazy-load="{{true}}"
       mode="aspectFill"
-      data-url="{{coverImage.url}}"
+      data-url="{{coverImage.originalUrl}}"
       bindtap="previewPageImage"
     />
     <view wx:if="{{body}}" class="section">
