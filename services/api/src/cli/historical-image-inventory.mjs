@@ -49,7 +49,7 @@ async function applyPlan(options) {
   const previous = options.resume ? await loadCheckpoint(resolve(options.checkpoint)) : new Map();
   const outcomes = [];
   for (const planned of plan.assets) {
-    if (!["card_missing", "display_missing", "both_missing"].includes(planned.category)) continue;
+    if (!["card_missing", "display_missing", "both_missing", "retryable_variant_failure"].includes(planned.category)) continue;
     const asset = await prisma.mediaAsset.findUnique({
       where: { id: planned.mediaId },
       include: { variants: true, bindings: { select: { id: true, deleted_at: true, visibility: true } } },
@@ -60,7 +60,7 @@ async function applyPlan(options) {
     }
     const fresh = await auditOneImage(asset);
     if (fresh.sourceChecksum !== planned.sourceChecksum ||
-      !["card_missing", "display_missing", "both_missing", "complete"].includes(fresh.category)) {
+      !["card_missing", "display_missing", "both_missing", "retryable_variant_failure", "complete"].includes(fresh.category)) {
       outcomes.push(await record({ mediaId: planned.mediaId, applyStatus: "skipped", reason: fresh.category }));
       continue;
     }
@@ -71,9 +71,10 @@ async function applyPlan(options) {
     }
     try {
       const upload = asset.metadata_json.upload;
-      const queued = await registerImageVariants(asset.id, asset.checksum, upload.bucket, { local: upload.provider === "local" });
+      const startedAt = new Date();
+      const queued = await registerImageVariants(asset.id, asset.checksum, upload.bucket, { local: upload.provider === "local", retryFailed: true });
       if (!queued) throw new Error("processing_queue_full");
-      await waitForCurrentVariants(asset.id, asset.checksum);
+      await waitForCurrentVariants(asset.id, asset.checksum, startedAt);
       const updated = await prisma.mediaAsset.findUnique({
         where: { id: asset.id },
         include: { variants: true, bindings: { select: { id: true, deleted_at: true } } },
@@ -100,14 +101,15 @@ async function applyPlan(options) {
   }
 }
 
-async function waitForCurrentVariants(mediaId, checksum) {
+async function waitForCurrentVariants(mediaId, checksum, startedAt) {
   const deadline = Date.now() + 120_000;
   while (Date.now() < deadline) {
     const rows = await prisma.mediaVariant.findMany({
       where: { media_id: mediaId, source_checksum: checksum, name: { in: ["card-v1", "display-v1"] } },
-      select: { name: true, status: true },
+      select: { name: true, status: true, processed_at: true },
     });
-    if (["card-v1", "display-v1"].every((name) => rows.some((row) => row.name === name && ["ready", "failed"].includes(row.status)))) return;
+    if (["card-v1", "display-v1"].every((name) => rows.some((row) => row.name === name &&
+      (row.status === "ready" || (row.status === "failed" && row.processed_at >= startedAt))))) return;
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
   throw new Error("variant_processing_timeout");

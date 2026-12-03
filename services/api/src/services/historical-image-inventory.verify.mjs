@@ -75,7 +75,7 @@ assert.equal(staleResult.staleVariantCount, 1);
 const inconsistent = asset("inconsistent", { variants: [variant("card-v1", "lost", card), variant("display-v1", "display", display)] });
 assert.equal((await auditOneImage(inconsistent, storage)).category, "variant_inconsistent");
 const failedDisplay = asset("failed-display", { variants: [{ ...variant("display-v1", "display", display), status: "failed" }] });
-assert.equal((await auditOneImage(failedDisplay, storage)).category, "variant_inconsistent");
+assert.equal((await auditOneImage(failedDisplay, storage)).category, "retryable_variant_failure");
 
 const items = [asset("a"), asset("b", { variants: [] }), asset("c", { metadata_json: null })];
 let calls = 0;

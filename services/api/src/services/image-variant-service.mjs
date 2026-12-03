@@ -148,7 +148,7 @@ export async function renderImageVariant(body, info, name) {
   };
 }
 
-export async function registerImageVariants(mediaId, checksum, bucket, { local = false } = {}) {
+export async function registerImageVariants(mediaId, checksum, bucket, { local = false, retryFailed = false } = {}) {
   for (const name of Object.keys(SPECS)) {
     const extension = "auto"; // resolved format is stored after decoding; key remains immutable for this source revision.
     const objectKey = local
@@ -168,7 +168,7 @@ export async function registerImageVariants(mediaId, checksum, bucket, { local =
       update: {},
     });
   }
-  return enqueueImageVariants(mediaId);
+  return enqueueImageVariants(mediaId, { retryFailed });
 }
 
 export function enqueueImageVariants(mediaId, { retryFailed = false } = {}) {

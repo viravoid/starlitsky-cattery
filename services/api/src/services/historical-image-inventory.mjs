@@ -197,7 +197,7 @@ export async function auditOneImage(asset, { get = getObject, head = headObject,
   const card = result.variants["card-v1"].status;
   const display = result.variants["display-v1"].status;
   for (const name of NAMES) {
-    if (result.variants[name].status !== "missing") continue;
+    if (!["missing", "failed"].includes(result.variants[name].status)) continue;
     try {
       const rendered = await renderImageVariant(result.sourceBody, result.sourceInfo, name);
       result.estimatedVariantBytes += rendered.body.length;
@@ -211,6 +211,8 @@ export async function auditOneImage(asset, { get = getObject, head = headObject,
   else if (card === "missing" && display === "missing") result.category = "both_missing";
   else if (card === "missing" && display === "ready") result.category = "card_missing";
   else if (display === "missing" && card === "ready") result.category = "display_missing";
+  else if ([card, display].every((status) => ["ready", "missing", "failed"].includes(status)) &&
+    [card, display].includes("failed")) result.category = "retryable_variant_failure";
   else result.category = "variant_inconsistent";
   return result;
 }
@@ -226,8 +228,8 @@ export function summarizeHistoricalImages(results) {
     originalBytes += row.sourceBytes ?? 0;
     staleVariantCount += row.staleVariantCount;
     estimatedVariantBytes += row.estimatedVariantBytes ?? 0;
-    estimatedVariantCount += NAMES.filter((name) => row.variants?.[name]?.status === "missing" &&
-      ["card_missing", "display_missing", "both_missing"].includes(row.category)).length;
+    estimatedVariantCount += NAMES.filter((name) => ["missing", "failed"].includes(row.variants?.[name]?.status) &&
+      ["card_missing", "display_missing", "both_missing", "retryable_variant_failure"].includes(row.category)).length;
   }
   return {
     mode: "dry-run",
@@ -239,7 +241,7 @@ export function summarizeHistoricalImages(results) {
     estimatedVariantCount,
     estimatedVariantBytes,
     resumedCount: results.filter((row) => row.resumed).length,
-    failures: results.filter((row) => !["complete", "card_missing", "display_missing", "both_missing"].includes(row.category)),
+    failures: results.filter((row) => !["complete", "card_missing", "display_missing", "both_missing", "retryable_variant_failure"].includes(row.category)),
     assets: results,
   };
 }

@@ -25,6 +25,7 @@ options to keep the run read-only, writing only a summary to stdout.
 The report categories are `complete`, `card_missing`, `display_missing`,
 `both_missing`, `original_missing`, `original_checksum_failed`,
 `metadata_insufficient`, `variant_inconsistent`, `deleted`,
+`retryable_variant_failure`,
 `quarantined_corrupt_png`, and `quarantined_missing_historical_checksum`. The failure
 list includes non-backfillable records. A missing original, checksum mismatch,
 failed variant, or ready database row with a missing/corrupt COS object must be
@@ -43,7 +44,9 @@ or replication overhead.
 An **apply** run is a separate production change and requires explicit user
 authorization, a fresh dry-run plan, and a verified backup/rollback procedure.
 It accepts only records whose current audit still proves the original valid
-and one or both variant rows missing. It uses a fresh random object key for
+and one or both variant rows missing or failed. A ready row with missing or
+corrupt object bytes requires separate investigation and is never auto-replaced.
+It uses a fresh random object key for
 each claimed processing attempt, verifies the stored object before advancing
 the database pointer, records per-image outcomes in an append-only checkpoint, and
 re-audits each result. A repeated run rechecks current state and skips images
