@@ -18,6 +18,7 @@ const wx = {
   setNavigationBarTitle: () => {},
 };
 const share = loadModule("utils/native-share.ts", {});
+const catStorySections = loadModule("utils/cat-story-sections.ts", {});
 const state = { cat: null, post: null, fixed: null, failed: false };
 const publicContent = {
   getPublicCat: async () => result(state.cat),
@@ -40,6 +41,7 @@ const imports = {
   "../../utils/public-content/index": publicContent,
   "../../utils/fixed-page-content": fixedContent,
   "../../utils/cat-presentation": { resolveCatDetailFrames: () => [], resolveCatFrame: () => null },
+  "../../utils/cat-story-sections": catStorySections,
   "../../utils/public-cat-card": { isSeekingHomeKitten: () => false, toPublicCatCard: () => null },
   "../../utils/session/auth": { refreshCurrentUser: async () => null },
   "../../store/session/index": { getSessionState: () => ({ roles: [], user: null }) },

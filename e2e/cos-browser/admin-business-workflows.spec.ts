@@ -52,10 +52,16 @@ test("cat profile can be created, edited, hidden and read back from SQLite", asy
   await workspace.getByLabel("颜色").fill("蓝银虎斑");
   await workspace.getByLabel("生命周期").selectOption("growing");
   await workspace.getByLabel("可见性").selectOption("visible");
-  await workspace.getByLabel("性格备注").fill("温柔亲人");
-  await workspace.getByLabel("storyJson.detail").fill("测试猫咪故事，保留完整内容。");
-  await workspace.getByLabel("storyJson.personality").fill("喜欢互动");
-  await workspace.getByLabel("storyJson.diet").fill("主食罐与冻干");
+  for (const [title, content] of [
+    ["详细介绍", "测试猫咪故事，保留完整内容。"],
+    ["性格介绍", "温柔亲人，喜欢互动"],
+    ["饮食习惯", "主食罐与冻干"],
+  ]) {
+    await workspace.getByRole("button", { name: "添加介绍分段" }).click();
+    const card = workspace.locator(".story-section-card").last();
+    await card.getByLabel("标题").fill(title);
+    await card.getByLabel("内容").fill(content);
+  }
   const createdResponse = page.waitForResponse(
     (response) => response.url() === `${API_ORIGIN}/cats` && response.request().method() === "POST",
   );
@@ -70,13 +76,13 @@ test("cat profile can be created, edited, hidden and read back from SQLite", asy
     color: "蓝银虎斑",
     lifecycle_status: "growing",
     visibility: "visible",
-    personality: "温柔亲人",
+    personality: null,
   });
-  expect(JSON.parse(readCat(catId).story_json ?? "null")).toMatchObject({
-    detail: "测试猫咪故事，保留完整内容。",
-    personality: "喜欢互动",
-    diet: "主食罐与冻干",
-  });
+  expect(JSON.parse(readCat(catId).story_json ?? "null").sections).toMatchObject([
+    { title: "详细介绍", content: "测试猫咪故事，保留完整内容。", sortOrder: 0 },
+    { title: "性格介绍", content: "温柔亲人，喜欢互动", sortOrder: 1 },
+    { title: "饮食习惯", content: "主食罐与冻干", sortOrder: 2 },
+  ]);
 
   await page.reload();
   await page.getByRole("link", { name: "其它猫咪" }).click();
@@ -86,9 +92,11 @@ test("cat profile can be created, edited, hidden and read back from SQLite", asy
     .getByRole("button", { name: "编辑" })
     .click();
   await expect(workspace.getByLabel("生日")).toHaveValue("2024-02-29");
-  await expect(workspace.getByLabel("storyJson.diet")).toHaveValue("主食罐与冻干");
+  await expect(workspace.locator(".story-section-card").nth(2).getByLabel("内容")).toHaveValue(
+    "主食罐与冻干",
+  );
   await workspace.getByLabel("颜色").fill("蓝烟色");
-  await workspace.getByLabel("性格备注").fill("");
+  await workspace.locator(".story-section-card").nth(1).getByLabel("内容").fill("温柔，喜欢互动");
   await workspace.getByLabel("生命周期").selectOption("retired");
   await workspace.getByLabel("可见性").selectOption("hidden");
   const updatedResponse = page.waitForResponse(
@@ -109,7 +117,7 @@ test("cat profile can be created, edited, hidden and read back from SQLite", asy
   expect(publicResponse.status()).toBe(404);
   const adminResponse = await request.get(`${API_ORIGIN}/cats/${catId}`, { headers });
   expect(adminResponse.status()).toBe(200);
-  expect((await adminResponse.json()).data.storyJson.diet).toBe("主食罐与冻干");
+  expect((await adminResponse.json()).data.storyJson.sections[2].content).toBe("主食罐与冻干");
   await page.reload();
   await page.getByRole("link", { name: "其它猫咪" }).click();
   await page
@@ -119,7 +127,9 @@ test("cat profile can be created, edited, hidden and read back from SQLite", asy
     .click();
   await expect(workspace.getByLabel("颜色")).toHaveValue("蓝烟色");
   await expect(workspace.getByLabel("可见性")).toHaveValue("hidden");
-  await expect(workspace.getByLabel("性格备注")).toHaveValue("");
+  await expect(workspace.locator(".story-section-card").nth(1).getByLabel("内容")).toHaveValue(
+    "温柔，喜欢互动",
+  );
   await workspace.getByRole("button", { name: "取消" }).click();
   await page
     .getByRole("row")
@@ -205,6 +215,110 @@ test("breeding cat profile can be created, edited and read back", async ({ page 
   }
 });
 
+test("stud trait sections mirror the legacy field and survive reopen", async ({
+  page,
+  request,
+}) => {
+  await loginAdmin(page);
+  await page.getByRole("link", { name: "种猫" }).click();
+  const editor = page.locator('aside[aria-label="种猫管理详情"]');
+  await editor.getByRole("button", { name: "新增" }).click();
+  await editor.getByLabel("名字").fill("业务 E2E 特质种猫");
+  const trait = editor.locator(".story-section-card").first();
+  await expect(trait.getByLabel("标题")).toHaveValue("特质介绍");
+  await trait.getByLabel("内容").fill("温柔亲人");
+  await editor.getByRole("button", { name: "添加介绍分段" }).click();
+  const custom = editor.locator(".story-section-card").last();
+  await custom.getByLabel("标题").fill("血线");
+  await custom.getByLabel("内容").fill("独立内容");
+  const createdResponse = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/cats/with-breeding-profile") &&
+      response.request().method() === "POST",
+  );
+  await editor.getByRole("button", { name: "保存" }).click();
+  const created = await createdResponse;
+  expect(created.status()).toBe(201);
+  const catId = (await created.json()).data.id as string;
+  await expect(page.getByText("猫咪已新增")).toBeVisible();
+  expect(JSON.parse(readCat(catId).story_json ?? "null").sections).toMatchObject([
+    { id: "legacy-breeding-trait", title: "特质介绍", content: "温柔亲人", sortOrder: 0 },
+    { title: "血线", content: "独立内容", sortOrder: 1 },
+  ]);
+  const createdPublic = await request.get(`${API_ORIGIN}/cats/${catId}`);
+  expect(createdPublic.status()).toBe(200);
+  expect((await createdPublic.json()).data.storyJson.sections[0].content).toBe("温柔亲人");
+  const createdDb = openDatabase();
+  try {
+    expect(
+      createdDb.prepare("SELECT trait FROM breeding_cat_profiles WHERE cat_id = ?").get(catId),
+    ).toMatchObject({ trait: "温柔亲人" });
+  } finally {
+    createdDb.close();
+  }
+
+  await page.reload();
+  await page.getByRole("link", { name: "种猫" }).click();
+  await page
+    .getByRole("row")
+    .filter({ hasText: "业务 E2E 特质种猫" })
+    .getByRole("button", { name: "编辑" })
+    .click();
+  await expect(editor.locator(".story-section-card").first().getByLabel("内容")).toHaveValue(
+    "温柔亲人",
+  );
+  await editor.locator(".story-section-card").first().getByLabel("标题").fill("我的特质");
+  await editor.locator(".story-section-card").first().getByLabel("内容").fill("沉稳亲人");
+  await editor.locator(".story-section-card").last().getByLabel("内容").fill("独立内容更新");
+  await editor.locator(".story-section-card").last().getByRole("button", { name: "上移" }).click();
+  await editor.getByRole("button", { name: "保存" }).click();
+  await expect(page.getByText("猫咪资料已更新")).toBeVisible();
+  expect(JSON.parse(readCat(catId).story_json ?? "null").sections).toMatchObject([
+    { title: "血线", content: "独立内容更新", sortOrder: 0 },
+    { id: "legacy-breeding-trait", title: "我的特质", content: "沉稳亲人", sortOrder: 1 },
+  ]);
+  const updatedDb = openDatabase();
+  try {
+    expect(
+      updatedDb.prepare("SELECT trait FROM breeding_cat_profiles WHERE cat_id = ?").get(catId),
+    ).toMatchObject({ trait: "沉稳亲人" });
+  } finally {
+    updatedDb.close();
+  }
+  const updatedPublic = await request.get(`${API_ORIGIN}/cats/${catId}`);
+  expect((await updatedPublic.json()).data.storyJson.sections[1].content).toBe("沉稳亲人");
+
+  await page.reload();
+  await page.getByRole("link", { name: "种猫" }).click();
+  await page
+    .getByRole("row")
+    .filter({ hasText: "业务 E2E 特质种猫" })
+    .getByRole("button", { name: "编辑" })
+    .click();
+  page.once("dialog", (dialog) => dialog.accept());
+  await editor.locator(".story-section-card").last().getByRole("button", { name: "删除" }).click();
+  await editor.getByRole("button", { name: "保存" }).click();
+  await expect(page.getByText("猫咪资料已更新")).toBeVisible();
+  const deletedDb = openDatabase();
+  try {
+    expect(
+      deletedDb.prepare("SELECT trait FROM breeding_cat_profiles WHERE cat_id = ?").get(catId),
+    ).toMatchObject({ trait: null });
+  } finally {
+    deletedDb.close();
+  }
+  await page.reload();
+  await page.getByRole("link", { name: "种猫" }).click();
+  await page
+    .getByRole("row")
+    .filter({ hasText: "业务 E2E 特质种猫" })
+    .getByRole("button", { name: "编辑" })
+    .click();
+  await expect(editor.locator(".story-section-card")).toHaveCount(1);
+  await expect(editor.locator(".story-section-card").first().getByLabel("内容")).toHaveValue(
+    "独立内容更新",
+  );
+});
 test("cat list search, status, visibility and pagination reflect SQLite", async ({
   page,
   request,
@@ -459,10 +573,15 @@ test("failed image upload after litter creation retries as an edit", async ({ pa
     ),
   });
   await page.route(`${API_ORIGIN}/media/uploads`, (route) =>
-    route.fulfill({ status: 503, contentType: "application/json", body: '{"message":"synthetic upload failure"}' }),
+    route.fulfill({
+      status: 503,
+      contentType: "application/json",
+      body: '{"message":"synthetic upload failure"}',
+    }),
   );
   const createResponse = page.waitForResponse(
-    (response) => response.url() === `${API_ORIGIN}/litters` && response.request().method() === "POST",
+    (response) =>
+      response.url() === `${API_ORIGIN}/litters` && response.request().method() === "POST",
   );
   const uploadFailure = page.waitForResponse(
     (response) => response.url() === `${API_ORIGIN}/media/uploads` && response.status() === 503,
@@ -474,7 +593,9 @@ test("failed image upload after litter creation retries as an edit", async ({ pa
   await uploadFailure;
   await expect(editor.getByRole("button", { name: "保存" })).toBeEnabled();
 
-  await editor.getByRole("textbox", { name: "备注", exact: true }).fill("Retry after image failure");
+  await editor
+    .getByRole("textbox", { name: "备注", exact: true })
+    .fill("Retry after image failure");
   const updateResponse = page.waitForResponse(
     (response) =>
       response.url() === `${API_ORIGIN}/litters/${litterId}` &&
@@ -487,7 +608,9 @@ test("failed image upload after litter creation retries as an edit", async ({ pa
   try {
     expect(
       (
-        database.prepare("SELECT COUNT(*) AS count FROM litters WHERE name = ?").get("Upload retry litter") as {
+        database
+          .prepare("SELECT COUNT(*) AS count FROM litters WHERE name = ?")
+          .get("Upload retry litter") as {
           count: number;
         }
       ).count,
@@ -833,10 +956,11 @@ test("admin directly certifies, disables and restores a parent with a hidden cat
   const userHeaders = { authorization: `Bearer ${userToken}` };
   async function searchForFixtureUser() {
     await Promise.all([
-      page.waitForResponse((response) =>
-        response.url().includes("/admin/users?") &&
-        response.url().includes(`q=${userId}`) &&
-        response.ok(),
+      page.waitForResponse(
+        (response) =>
+          response.url().includes("/admin/users?") &&
+          response.url().includes(`q=${userId}`) &&
+          response.ok(),
       ),
       page.getByPlaceholder("user id / 昵称 / 手机 / 家长姓名").fill(userId),
     ]);

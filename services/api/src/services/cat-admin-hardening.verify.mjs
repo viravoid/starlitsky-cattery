@@ -129,16 +129,27 @@ const createdStud = await routeJson("/cats/with-breeding-profile", admin, "POST"
     reproductiveState: "active",
     sortOrder: 3,
     statusLabel: "active",
+    trait: "温柔亲人",
   },
   cat: {
     lifecycleStatus: "breeding",
     name: "Verify Atomic Stud",
+    storyJson: {
+      sections: [
+        { id: "legacy-breeding-trait", title: "特质介绍", content: "温柔亲人", sortOrder: 0 },
+      ],
+      unknownKey: { nested: true },
+    },
     visibility: "visible",
   },
 });
 assert.ok(createdStud.id, "atomic stud create should return Cat data");
 assert.equal(createdStud.grade, null);
 assert.equal(createdStud.breedingProfile?.catId, createdStud.id);
+const reopenedStud = await routeJson(`/cats/${createdStud.id}`, null, "GET");
+assert.equal(reopenedStud.breedingProfile?.trait, "温柔亲人");
+assert.equal(reopenedStud.storyJson.sections[0].content, "温柔亲人");
+assert.deepEqual(reopenedStud.storyJson.unknownKey, { nested: true });
 assert.equal(
   await prisma.breedingCatProfile.count({ where: { cat_id: createdStud.id } }),
   1,
@@ -260,6 +271,26 @@ assert.deepEqual(
   updatedStoryCat.storyJson.imagePresentation.coverPresentations.listCard,
   { objectPositionX: 50, objectPositionY: 40, zoom: 1.2 },
   "storyJson round trip should preserve imagePresentation",
+);
+const sections = Array.from({ length: 6 }, (_, sortOrder) => ({
+  id: `section-${sortOrder}`,
+  title: `自定义标题 ${sortOrder}`,
+  content: `内容 ${sortOrder}`,
+  sortOrder,
+}));
+await routeJson(`/cats/${storyCat.id}`, admin, "PATCH", {
+  storyJson: { ...updatedStoryCat.storyJson, sections },
+});
+const reopenedStoryCat = await routeJson(`/cats/${storyCat.id}`, null, "GET");
+assert.deepEqual(
+  reopenedStoryCat.storyJson.sections,
+  sections,
+  "public cat detail should preserve every section and its order",
+);
+assert.equal(
+  reopenedStoryCat.storyJson.personality,
+  "keep personality",
+  "saving sections must preserve legacy story fields",
 );
 
 console.info("cat admin hardening verification passed");

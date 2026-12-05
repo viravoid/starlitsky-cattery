@@ -1,4 +1,5 @@
-import type { CatData } from "@starlitsky/shared";
+import type { CatData, CatStorySection } from "@starlitsky/shared";
+import { readCatStorySections } from "../../utils/cat-story-sections";
 import { getPublicCat } from "../../utils/public-content/index";
 import { resolveCatDetailFrames, type ImageFrameMode } from "../../utils/cat-presentation";
 import { hydrateDisplayImages } from "../../utils/miniapp-image";
@@ -48,11 +49,8 @@ interface NoteParagraph {
 
 interface CatDetailData {
   cat: CatData | null;
-  detailText: string;
-  dietText: string;
   error: string;
-  personalityText: string;
-  showKittenNarrative: boolean;
+  noteSections: CatStorySection[];
   gallery: string[];
   galleryItems: GalleryItem[];
   currentIndex: number;
@@ -87,11 +85,8 @@ interface TapEvent {
 Page({
   data: {
     cat: null,
-    detailText: "",
-    dietText: "",
     error: "",
-    personalityText: "",
-    showKittenNarrative: false,
+    noteSections: [],
     gallery: [],
     galleryItems: [],
     currentIndex: 0,
@@ -165,14 +160,25 @@ Page({
     this.setData({ error: "", isLoading: true });
     try {
       const manifest = await getPublicCat(id);
-      const cat = { ...manifest, mediaAssets: await hydrateDisplayImages(manifest.mediaAssets, manifest.mediaAssets.slice(0, 2).map((item) => item.id)) };
+      const cat = {
+        ...manifest,
+        mediaAssets: await hydrateDisplayImages(
+          manifest.mediaAssets,
+          manifest.mediaAssets.slice(0, 2).map((item) => item.id),
+        ),
+      };
       const view = toDetailView(cat);
       const shareReady = cat.id === id && cat.visibility === "visible";
       this.setData({ cat, error: "", isLoading: false, shareReady, currentIndex: 0, ...view });
       if (this.shareVisible) setNativeShareMenu(shareReady);
       if (!isTimelineSinglePage()) wx.setNavigationBarTitle({ title: cat.name });
     } catch (error) {
-      this.setData({ cat: null, error: getErrorMessage(error), isLoading: false, shareReady: false });
+      this.setData({
+        cat: null,
+        error: getErrorMessage(error),
+        isLoading: false,
+        shareReady: false,
+      });
     }
   },
 
@@ -196,7 +202,8 @@ Page({
       this.setData({ cat: updated, ...toDetailView(updated) });
     } catch {
       const galleryItems = [...this.data.galleryItems];
-      if (galleryItems[index]) galleryItems[index] = { ...galleryItems[index], error: "展示图加载失败" };
+      if (galleryItems[index])
+        galleryItems[index] = { ...galleryItems[index], error: "展示图加载失败" };
       this.setData({ galleryItems });
     }
   },
@@ -209,13 +216,21 @@ Page({
   onGalleryImageError(this: CatDetailPage, event: TapEvent) {
     const index = Number(event.currentTarget.dataset.index);
     const galleryItems = [...this.data.galleryItems];
-    if (galleryItems[index]) galleryItems[index] = { ...galleryItems[index], url: "", error: "展示图加载失败" };
+    if (galleryItems[index])
+      galleryItems[index] = { ...galleryItems[index], url: "", error: "展示图加载失败" };
     this.setData({ galleryItems });
   },
 
   previewImage(this: CatDetailPage, event: TapEvent) {
     const index = Number(event.currentTarget.dataset.index);
-    openMediaPreview(this.data.galleryItems.map((item) => ({ id: item.id, displayUrl: item.url, label: item.label })), index);
+    openMediaPreview(
+      this.data.galleryItems.map((item) => ({
+        id: item.id,
+        displayUrl: item.url,
+        label: item.label,
+      })),
+      index,
+    );
   },
 
   openQuestionnaire() {
@@ -239,6 +254,17 @@ function catShareParams(cat: CatData, routeKind: string) {
 }
 
 function toDetailView(cat: CatData) {
+  const noteSections = readCatStorySections(
+    cat.storyJson,
+    cat.personality,
+    cat.breedingProfile?.trait,
+  ).filter((section) => Boolean(section.content.trim()));
+  const hasSavedSections = Boolean(
+    cat.storyJson &&
+    typeof cat.storyJson === "object" &&
+    !Array.isArray(cat.storyJson) &&
+    Array.isArray((cat.storyJson as Record<string, unknown>).sections),
+  );
   const mediaById = new Map(cat.mediaAssets.map((item) => [item.id, item]));
   const galleryItems = resolveCatDetailFrames(cat).map((frame, index) => {
     const media = mediaById.get(frame.id);
@@ -264,11 +290,7 @@ function toDetailView(cat: CatData) {
     return {
       gallery,
       galleryItems,
-      detailText: readStoryText(cat.storyJson, "detail") || readStoryArrayText(cat.storyJson),
-      dietText: readStoryText(cat.storyJson, "diet"),
-      personalityText:
-        readStoryText(cat.storyJson, "personality") || cat.personality || "",
-      showKittenNarrative: true,
+      noteSections,
       info: [
         ...commonInfo,
         ...(cat.kittenProfile.saleStatus !== "adopted"
@@ -281,7 +303,8 @@ function toDetailView(cat: CatData) {
       ],
       litterId: cat.kittenProfile.litter?.id || "",
       litterName: cat.kittenProfile.litter?.name || "",
-      noteParagraphs: [],
+      noteParagraphs:
+        hasSavedSections && !noteSections.length ? toNoteParagraphs(["资料待补充。"]) : [],
       ratingGroups,
       showStructureRating: ratingGroups.some((group) => group.rows.length > 0),
       statusLabel: saleStatusLabel(cat.kittenProfile.saleStatus),
@@ -292,10 +315,7 @@ function toDetailView(cat: CatData) {
     return {
       gallery,
       galleryItems,
-      detailText: "",
-      dietText: "",
-      personalityText: "",
-      showKittenNarrative: false,
+      noteSections,
       info: [
         ...commonInfo,
         { label: "身份", value: breedingCategoryLabel(cat.breedingProfile.category) },
@@ -304,12 +324,16 @@ function toDetailView(cat: CatData) {
       ],
       litterId: "",
       litterName: "",
-      noteParagraphs: toNoteParagraphs(
-        paragraphsFromStory(
-          cat.storyJson,
-          cat.breedingProfile.trait || cat.personality || "主理人介绍待补充。",
-        ),
-      ),
+      noteParagraphs: noteSections.length
+        ? []
+        : hasSavedSections
+          ? toNoteParagraphs(["主理人介绍待补充。"])
+          : toNoteParagraphs(
+              paragraphsFromStory(
+                cat.storyJson,
+                cat.breedingProfile.trait || cat.personality || "主理人介绍待补充。",
+              ),
+            ),
       ratingGroups: [],
       showStructureRating: false,
       statusLabel:
@@ -321,41 +345,19 @@ function toDetailView(cat: CatData) {
   return {
     gallery,
     galleryItems,
-    detailText: "",
-    dietText: "",
-    personalityText: "",
-    showKittenNarrative: false,
+    noteSections,
     info: commonInfo,
     litterId: "",
     litterName: "",
-    noteParagraphs: toNoteParagraphs(
-      paragraphsFromStory(cat.storyJson, cat.personality || "资料待补充。"),
-    ),
+    noteParagraphs: noteSections.length
+      ? []
+      : hasSavedSections
+        ? toNoteParagraphs(["资料待补充。"])
+        : toNoteParagraphs(paragraphsFromStory(cat.storyJson, cat.personality || "资料待补充。")),
     ratingGroups: [],
     showStructureRating: false,
     statusLabel: lifecycleLabel(cat.lifecycleStatus),
   };
-}
-
-function readStoryText(
-  value: unknown,
-  key: "detail" | "personality" | "diet",
-) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return "";
-  const input = value as Record<string, unknown>;
-  const field = input[key];
-  return typeof field === "string" ? field.trim() : "";
-}
-
-function readStoryArrayText(value: unknown) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return "";
-  const input = value as Record<string, unknown>;
-  if (!Array.isArray(input.story)) return "";
-
-  return input.story
-    .filter((item): item is string => typeof item === "string" && Boolean(item.trim()))
-    .map((item) => item.trim())
-    .join("\n\n");
 }
 
 function toNoteParagraphs(paragraphs: string[]): NoteParagraph[] {
