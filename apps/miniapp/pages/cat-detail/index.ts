@@ -160,14 +160,25 @@ Page({
     this.setData({ error: "", isLoading: true });
     try {
       const manifest = await getPublicCat(id);
-      const cat = { ...manifest, mediaAssets: await hydrateDisplayImages(manifest.mediaAssets, manifest.mediaAssets.slice(0, 2).map((item) => item.id)) };
+      const cat = {
+        ...manifest,
+        mediaAssets: await hydrateDisplayImages(
+          manifest.mediaAssets,
+          manifest.mediaAssets.slice(0, 2).map((item) => item.id),
+        ),
+      };
       const view = toDetailView(cat);
       const shareReady = cat.id === id && cat.visibility === "visible";
       this.setData({ cat, error: "", isLoading: false, shareReady, currentIndex: 0, ...view });
       if (this.shareVisible) setNativeShareMenu(shareReady);
       if (!isTimelineSinglePage()) wx.setNavigationBarTitle({ title: cat.name });
     } catch (error) {
-      this.setData({ cat: null, error: getErrorMessage(error), isLoading: false, shareReady: false });
+      this.setData({
+        cat: null,
+        error: getErrorMessage(error),
+        isLoading: false,
+        shareReady: false,
+      });
     }
   },
 
@@ -191,7 +202,8 @@ Page({
       this.setData({ cat: updated, ...toDetailView(updated) });
     } catch {
       const galleryItems = [...this.data.galleryItems];
-      if (galleryItems[index]) galleryItems[index] = { ...galleryItems[index], error: "展示图加载失败" };
+      if (galleryItems[index])
+        galleryItems[index] = { ...galleryItems[index], error: "展示图加载失败" };
       this.setData({ galleryItems });
     }
   },
@@ -204,13 +216,21 @@ Page({
   onGalleryImageError(this: CatDetailPage, event: TapEvent) {
     const index = Number(event.currentTarget.dataset.index);
     const galleryItems = [...this.data.galleryItems];
-    if (galleryItems[index]) galleryItems[index] = { ...galleryItems[index], url: "", error: "展示图加载失败" };
+    if (galleryItems[index])
+      galleryItems[index] = { ...galleryItems[index], url: "", error: "展示图加载失败" };
     this.setData({ galleryItems });
   },
 
   previewImage(this: CatDetailPage, event: TapEvent) {
     const index = Number(event.currentTarget.dataset.index);
-    openMediaPreview(this.data.galleryItems.map((item) => ({ id: item.id, displayUrl: item.url, label: item.label })), index);
+    openMediaPreview(
+      this.data.galleryItems.map((item) => ({
+        id: item.id,
+        displayUrl: item.url,
+        label: item.label,
+      })),
+      index,
+    );
   },
 
   openQuestionnaire() {
@@ -283,7 +303,8 @@ function toDetailView(cat: CatData) {
       ],
       litterId: cat.kittenProfile.litter?.id || "",
       litterName: cat.kittenProfile.litter?.name || "",
-      noteParagraphs: [],
+      noteParagraphs:
+        hasSavedSections && !noteSections.length ? toNoteParagraphs(["资料待补充。"]) : [],
       ratingGroups,
       showStructureRating: ratingGroups.some((group) => group.rows.length > 0),
       statusLabel: saleStatusLabel(cat.kittenProfile.saleStatus),
@@ -303,9 +324,10 @@ function toDetailView(cat: CatData) {
       ],
       litterId: "",
       litterName: "",
-      noteParagraphs:
-        noteSections.length || hasSavedSections
-          ? []
+      noteParagraphs: noteSections.length
+        ? []
+        : hasSavedSections
+          ? toNoteParagraphs(["主理人介绍待补充。"])
           : toNoteParagraphs(
               paragraphsFromStory(
                 cat.storyJson,
@@ -327,9 +349,10 @@ function toDetailView(cat: CatData) {
     info: commonInfo,
     litterId: "",
     litterName: "",
-    noteParagraphs:
-      noteSections.length || hasSavedSections
-        ? []
+    noteParagraphs: noteSections.length
+      ? []
+      : hasSavedSections
+        ? toNoteParagraphs(["资料待补充。"])
         : toNoteParagraphs(paragraphsFromStory(cat.storyJson, cat.personality || "资料待补充。")),
     ratingGroups: [],
     showStructureRating: false,

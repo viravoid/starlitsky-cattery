@@ -14,7 +14,7 @@ import type {
   UpdateLitterRequest,
   CatStorySection,
 } from "@starlitsky/shared";
-import { readCatStorySections } from "@starlitsky/shared";
+import { BREEDING_TRAIT_SECTION_ID, readCatStorySections } from "@starlitsky/shared";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   archiveCat,
@@ -133,7 +133,6 @@ interface CatDraft {
   breedingCategory: string;
   breedingReproductiveState: string;
   breedingStatusLabel: string;
-  breedingTrait: string;
   breedingSource: string;
   breedingSortOrder: string;
   imagePresentation: ImagePresentation;
@@ -223,7 +222,6 @@ const DEFAULT_CAT_DRAFT: CatDraft = {
   breedingSortOrder: "0",
   breedingSource: "",
   breedingStatusLabel: "",
-  breedingTrait: "",
   color: "",
   gender: "",
   grade: "",
@@ -730,10 +728,7 @@ export function CatteryManagementPage() {
       const payload = toLitterPayload(litterDraft);
       const isCreate = litterEditorMode !== "edit";
       const payloadSignature = JSON.stringify(payload);
-      if (
-        isCreate &&
-        litterCreateRequestRef.current?.payload !== payloadSignature
-      ) {
+      if (isCreate && litterCreateRequestRef.current?.payload !== payloadSignature) {
         litterCreateRequestRef.current = { payload: payloadSignature, key: crypto.randomUUID() };
       }
       const savedLitter =
@@ -1642,13 +1637,6 @@ function CatEditor({
             </label>
           </div>
           <label>
-            特质
-            <input
-              value={draft.breedingTrait}
-              onChange={(event) => onChange({ ...draft, breedingTrait: event.target.value })}
-            />
-          </label>
-          <label>
             来源
             <input
               value={draft.breedingSource}
@@ -2219,7 +2207,7 @@ function VisualCropEditor({
         >
           恢复默认
         </button>
-          <small>调整完成后点击页面底部「保存」。</small>
+        <small>调整完成后点击页面底部「保存」。</small>
       </div>
     </div>
   );
@@ -2938,7 +2926,10 @@ function toBreedingProfilePayload(draft: CatDraft) {
     sortOrder: Number.parseInt(draft.breedingSortOrder, 10) || 0,
     source: emptyToNull(draft.breedingSource),
     statusLabel: emptyToNull(draft.breedingStatusLabel),
-    trait: emptyToNull(draft.breedingTrait),
+    trait: emptyToNull(
+      draft.storySections.find((section) => section.id === BREEDING_TRAIT_SECTION_ID)?.content ??
+        "",
+    ),
   };
 }
 
@@ -3007,7 +2998,6 @@ function toCatDraft(cat: CatData): CatDraft {
     breedingSortOrder: String(cat.breedingProfile?.sortOrder ?? 0),
     breedingSource: cat.breedingProfile?.source ?? "",
     breedingStatusLabel: cat.breedingProfile?.statusLabel ?? "",
-    breedingTrait: cat.breedingProfile?.trait ?? "",
     color: cat.color ?? "",
     gender: cat.gender ?? "",
     grade: cat.grade ?? "",
@@ -3027,6 +3017,10 @@ function toCatDraft(cat: CatData): CatDraft {
 function createEmptyCatDraft(section: SectionKey): CatDraft {
   return {
     ...DEFAULT_CAT_DRAFT,
+    storySections:
+      section === "studs"
+        ? [{ id: BREEDING_TRAIT_SECTION_ID, title: "特质介绍", content: "", sortOrder: 0 }]
+        : [],
     lifecycleStatus: section === "studs" ? "breeding" : "growing",
     visibility: "visible",
   };

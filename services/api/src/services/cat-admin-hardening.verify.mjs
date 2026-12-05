@@ -129,16 +129,27 @@ const createdStud = await routeJson("/cats/with-breeding-profile", admin, "POST"
     reproductiveState: "active",
     sortOrder: 3,
     statusLabel: "active",
+    trait: "温柔亲人",
   },
   cat: {
     lifecycleStatus: "breeding",
     name: "Verify Atomic Stud",
+    storyJson: {
+      sections: [
+        { id: "legacy-breeding-trait", title: "特质介绍", content: "温柔亲人", sortOrder: 0 },
+      ],
+      unknownKey: { nested: true },
+    },
     visibility: "visible",
   },
 });
 assert.ok(createdStud.id, "atomic stud create should return Cat data");
 assert.equal(createdStud.grade, null);
 assert.equal(createdStud.breedingProfile?.catId, createdStud.id);
+const reopenedStud = await routeJson(`/cats/${createdStud.id}`, null, "GET");
+assert.equal(reopenedStud.breedingProfile?.trait, "温柔亲人");
+assert.equal(reopenedStud.storyJson.sections[0].content, "温柔亲人");
+assert.deepEqual(reopenedStud.storyJson.unknownKey, { nested: true });
 assert.equal(
   await prisma.breedingCatProfile.count({ where: { cat_id: createdStud.id } }),
   1,

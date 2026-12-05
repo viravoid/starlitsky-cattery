@@ -57,6 +57,11 @@ jobs:
       - name: Verify miniapp native runtime
         run: npm run verify:miniapp-native-runtime
 
+      - name: Verify cat story sections
+        run: |
+          node scripts/verify-cat-story-sections.ts
+          npm run verify:cat-story-json
+
       - name: Verify miniapp native share
         run: npm run verify:miniapp-native-share
 
