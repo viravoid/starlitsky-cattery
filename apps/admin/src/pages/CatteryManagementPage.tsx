@@ -2219,9 +2219,7 @@ function VisualCropEditor({
         >
           恢复默认
         </button>
-        <button type="submit" className="primary-button">
-          保存图片设置
-        </button>
+          <small>调整完成后点击页面底部「保存」。</small>
       </div>
     </div>
   );
