@@ -1,3 +1,5 @@
+import type { CatStorySection } from "@starlitsky/shared";
+
 export const EDITABLE_CAT_STORY_TEXT_KEYS = ["detail", "diet", "personality"] as const;
 
 type EditableCatStoryTextKey = (typeof EDITABLE_CAT_STORY_TEXT_KEYS)[number];
@@ -26,6 +28,12 @@ export function readCatStoryText(storyJson: unknown, key: string) {
   if (typeof value === "string") return value;
   if (Array.isArray(value)) return value.filter((item) => typeof item === "string").join("\n");
   return "";
+}
+
+export function mergeCatStorySections(existing: unknown, sections: CatStorySection[]) {
+  const next: Record<string, unknown> = isRecord(existing) ? { ...existing } : {};
+  next.sections = sections.map((section, sortOrder) => ({ ...section, sortOrder }));
+  return next;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

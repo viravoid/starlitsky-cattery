@@ -102,20 +102,10 @@
       <text class="note-title">关于{{cat.name}}</text>
       <text class="note-subtitle">主理人手记 · Keeper's Note</text>
       <view class="note-body-wrap">
-        <block wx:if="{{showKittenNarrative}}">
-          <view wx:if="{{detailText}}" class="kitten-note-section">
-            <text class="kitten-note-label">详细介绍</text>
-            <text class="note-body kitten-note-body">{{detailText}}</text>
-          </view>
-
-          <view wx:if="{{personalityText}}" class="kitten-note-section">
-            <text class="kitten-note-label">性格简介</text>
-            <text class="note-body kitten-note-body">{{personalityText}}</text>
-          </view>
-
-          <view wx:if="{{dietText}}" class="kitten-note-section">
-            <text class="kitten-note-label">饮食习惯</text>
-            <text class="note-body kitten-note-body">{{dietText}}</text>
+        <block wx:if="{{noteSections.length}}">
+          <view wx:for="{{noteSections}}" wx:key="id" class="kitten-note-section">
+            <text wx:if="{{item.title}}" class="kitten-note-label">{{item.title}}</text>
+            <text class="note-body kitten-note-body">{{item.content}}</text>
           </view>
         </block>
 

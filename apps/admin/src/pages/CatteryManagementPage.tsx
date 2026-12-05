@@ -12,7 +12,9 @@ import type {
   ParentCatLinkData,
   UpdateCatRequest,
   UpdateLitterRequest,
+  CatStorySection,
 } from "@starlitsky/shared";
+import { readCatStorySections } from "@starlitsky/shared";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   archiveCat,
@@ -42,7 +44,16 @@ import {
 } from "../api/cattery";
 import { listAllPages } from "../api/pagination";
 import { PageContainer } from "../components/PageContainer";
-import { mergeCatStoryTextFields, readCatStoryText } from "../utils/cat-story-json";
+import { mergeCatStorySections, readCatStoryText } from "../utils/cat-story-json";
+import {
+  moveCropRect,
+  cropZoom,
+  zoomCropRect,
+  visibleCropRect,
+  coverCropRect,
+  resizeCropRect,
+  type CropEdge,
+} from "../utils/cat-crop-editor";
 import { getErrorMessage } from "../utils/errors";
 import { CommunityModerationPanel } from "./CommunityModerationPanel";
 import { DashboardPage } from "./DashboardPage";
@@ -114,9 +125,7 @@ interface CatDraft {
   lifecycleStatus: string;
   visibility: Visibility;
   personality: string;
-  storyDetail: string;
-  storyPersonality: string;
-  diet: string;
+  storySections: CatStorySection[];
   kittenLitterId: string;
   kittenSaleStatus: string;
   kittenPriceText: string;
@@ -216,7 +225,6 @@ const DEFAULT_CAT_DRAFT: CatDraft = {
   breedingStatusLabel: "",
   breedingTrait: "",
   color: "",
-  diet: "",
   gender: "",
   grade: "",
   imagePresentation: {},
@@ -226,8 +234,7 @@ const DEFAULT_CAT_DRAFT: CatDraft = {
   lifecycleStatus: "growing",
   name: "",
   personality: "",
-  storyDetail: "",
-  storyPersonality: "",
+  storySections: [],
   structureRatingRaw: "",
   visibility: "visible",
 };
@@ -1652,39 +1659,10 @@ function CatEditor({
       ) : null}
 
       <div className="editor-section-body">
-        <h4>故事内容</h4>
-        <label>
-          性格备注
-          <textarea
-            rows={3}
-            value={draft.personality}
-            onChange={(event) => onChange({ ...draft, personality: event.target.value })}
-          />
-        </label>
-        <label>
-          storyJson.detail
-          <textarea
-            rows={4}
-            value={draft.storyDetail}
-            onChange={(event) => onChange({ ...draft, storyDetail: event.target.value })}
-          />
-        </label>
-        <label>
-          storyJson.personality
-          <textarea
-            rows={3}
-            value={draft.storyPersonality}
-            onChange={(event) => onChange({ ...draft, storyPersonality: event.target.value })}
-          />
-        </label>
-        <label>
-          storyJson.diet
-          <textarea
-            rows={3}
-            value={draft.diet}
-            onChange={(event) => onChange({ ...draft, diet: event.target.value })}
-          />
-        </label>
+        <StorySectionsEditor
+          value={draft.storySections}
+          onChange={(storySections) => onChange({ ...draft, storySections })}
+        />
       </div>
 
       <CatImageManager
@@ -1917,6 +1895,85 @@ function MediaBindingEditor({
   );
 }
 
+function StorySectionsEditor({
+  value,
+  onChange,
+}: {
+  value: CatStorySection[];
+  onChange: (value: CatStorySection[]) => void;
+}) {
+  function update(index: number, patch: Partial<CatStorySection>) {
+    onChange(
+      value.map((section, current) => (current === index ? { ...section, ...patch } : section)),
+    );
+  }
+  function move(index: number, offset: number) {
+    const next = [...value];
+    [next[index], next[index + offset]] = [next[index + offset], next[index]];
+    onChange(next.map((section, sortOrder) => ({ ...section, sortOrder })));
+  }
+  return (
+    <div className="story-sections-editor">
+      <h4>猫咪介绍</h4>
+      {value.map((section, index) => (
+        <div className="story-section-card" key={section.id}>
+          <div className="story-section-heading">
+            <strong>分段 {index + 1}</strong>
+            <div className="table-actions">
+              <button type="button" disabled={index === 0} onClick={() => move(index, -1)}>
+                上移
+              </button>
+              <button
+                type="button"
+                disabled={index === value.length - 1}
+                onClick={() => move(index, 1)}
+              >
+                下移
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.confirm(`确定删除「${section.title || `分段 ${index + 1}`}」吗？`))
+                    onChange(value.filter((item) => item.id !== section.id));
+                }}
+              >
+                删除
+              </button>
+            </div>
+          </div>
+          <label>
+            标题
+            <input
+              value={section.title}
+              onChange={(event) => update(index, { title: event.target.value })}
+            />
+          </label>
+          <label>
+            内容
+            <textarea
+              rows={5}
+              value={section.content}
+              onChange={(event) => update(index, { content: event.target.value })}
+            />
+          </label>
+        </div>
+      ))}
+      <button
+        className="secondary-button"
+        type="button"
+        onClick={() =>
+          onChange([
+            ...value,
+            { id: crypto.randomUUID(), title: "", content: "", sortOrder: value.length },
+          ])
+        }
+      >
+        添加介绍分段
+      </button>
+    </div>
+  );
+}
+
 function EntryCoverEditor({
   entries,
   images,
@@ -1979,16 +2036,14 @@ function EntryCoverEditor({
           value={selectedImageId}
           onChange={(imageId) => patchSelection({ imageId })}
         />
-        <div className="presentation-preview">
-          <CroppedPreview
-            aspectRatio={entryAspectRatio(activeEntry)}
-            cropRect={currentCrop}
-            image={images.find((item) => item.id === selectedImageId)}
-            mode={selection ? "crop" : "cover"}
-          />
-        </div>
+        <VisualCropEditor
+          aspectRatio={entryAspectRatio(activeEntry)}
+          cropRect={currentCrop}
+          image={images.find((item) => item.id === selectedImageId)}
+          mode={selection ? "crop" : "cover"}
+          onChange={(cropRect) => patchSelection({ cropRect })}
+        />
       </div>
-      <CropInputs value={currentCrop} onChange={(cropRect) => patchSelection({ cropRect })} />
       <button
         className="secondary-button small-button"
         type="button"
@@ -2045,14 +2100,13 @@ function DetailPresentationEditor({
         value={activeImageId}
         onChange={setActiveImageId}
       />
-      <div className="presentation-preview presentation-preview-tall">
-        <CroppedPreview
-          aspectRatio={4 / 5}
-          cropRect={cropRect}
-          image={image}
-          mode={presentation?.mode ?? "cover"}
-        />
-      </div>
+      <VisualCropEditor
+        aspectRatio={4 / 5}
+        cropRect={cropRect}
+        image={image}
+        mode={presentation?.mode ?? "cover"}
+        onChange={(next) => patchPresentation({ mode: "crop", aspectRatio: 4 / 5, cropRect: next })}
+      />
       <div className="table-actions">
         <button type="button" onClick={() => patchPresentation({ mode: "original" })}>
           使用原图
@@ -2068,38 +2122,188 @@ function DetailPresentationEditor({
           重置当前图片
         </button>
       </div>
-      <CropInputs
-        value={cropRect}
-        onChange={(next) => patchPresentation({ mode: "crop", aspectRatio: 4 / 5, cropRect: next })}
-      />
     </div>
   );
 }
 
-function CropInputs({ value, onChange }: { value: CropRect; onChange: (value: CropRect) => void }) {
+function VisualCropEditor({
+  aspectRatio,
+  cropRect,
+  image,
+  mode,
+  onChange,
+}: {
+  aspectRatio: number;
+  cropRect: CropRect;
+  image?: MediaAssetData;
+  mode: "cover" | "crop" | "original";
+  onChange: (value: CropRect) => void;
+}) {
+  const drag = useRef<{ x: number; y: number; rect: CropRect } | null>(null);
+  const hasDimensions = Boolean(image && Number(image.width) > 0 && Number(image.height) > 0);
+  const canAdjust = hasDimensions && mode !== "original";
+  const interactiveRect =
+    canAdjust && image
+      ? mode === "cover"
+        ? coverCropRect(Number(image.width), Number(image.height), aspectRatio)
+        : visibleCropRect(cropRect, Number(image.width), Number(image.height), aspectRatio)
+      : cropRect;
+  const zoom = cropZoom(interactiveRect);
+  const minimumZoom =
+    canAdjust && image
+      ? cropZoom(coverCropRect(Number(image.width), Number(image.height), aspectRatio))
+      : 1;
   return (
-    <div className="form-grid">
-      {(["x", "y", "width", "height"] as const).map((key) => (
-        <label key={key}>
-          {key}
-          <input
-            max="1"
-            min="0"
-            step="0.01"
-            type="number"
-            value={value[key]}
-            onChange={(event) =>
-              onChange({
-                ...value,
-                [key]: clampUnit(
-                  Number.parseFloat(event.target.value),
-                  key === "width" || key === "height" ? 1 : 0,
-                ),
-              })
-            }
-          />
-        </label>
-      ))}
+    <div className="presentation-preview">
+      <div
+        className={`visual-crop-stage${canAdjust ? " adjustable" : ""}`}
+        onPointerDown={(event) => {
+          if (!canAdjust) return;
+          drag.current = { x: event.clientX, y: event.clientY, rect: interactiveRect };
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }}
+        onPointerMove={(event) => {
+          if (!drag.current || !image) return;
+          const bounds = event.currentTarget.getBoundingClientRect();
+          onChange(
+            moveCropRect(
+              drag.current.rect,
+              event.clientX - drag.current.x,
+              event.clientY - drag.current.y,
+              bounds.width,
+              bounds.height,
+              Number(image.width),
+              Number(image.height),
+            ),
+          );
+        }}
+        onPointerUp={() => {
+          drag.current = null;
+        }}
+        onPointerCancel={() => {
+          drag.current = null;
+        }}
+        onLostPointerCapture={() => {
+          drag.current = null;
+        }}
+      >
+        <CroppedPreview aspectRatio={aspectRatio} cropRect={cropRect} image={image} mode={mode} />
+      </div>
+      <small>在图片上拖动调整位置；下方滑块调整放大程度。预览会实时更新。</small>
+      {canAdjust && image ? (
+        <CropBoundsEditor image={image} rect={interactiveRect} onChange={onChange} />
+      ) : null}
+      {!hasDimensions && image ? <small>这张图片缺少原图尺寸，无法精确调整裁切。</small> : null}
+      {mode === "original" ? <small>先选择「使用 4:5 裁剪」再调整图片。</small> : null}
+      <label>
+        缩放
+        <input
+          type="range"
+          min={minimumZoom}
+          max={Math.max(8, zoom)}
+          step="any"
+          value={zoom}
+          disabled={!canAdjust}
+          onChange={(event) => onChange(zoomCropRect(interactiveRect, Number(event.target.value)))}
+        />
+      </label>
+      <div className="table-actions">
+        <button
+          type="button"
+          className="secondary-button"
+          disabled={!canAdjust}
+          onClick={() => {
+            if (image)
+              onChange(coverCropRect(Number(image.width), Number(image.height), aspectRatio));
+          }}
+        >
+          恢复默认
+        </button>
+        <button type="submit" className="primary-button">
+          保存图片设置
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function CropBoundsEditor({
+  image,
+  rect,
+  onChange,
+}: {
+  image: MediaAssetData;
+  rect: CropRect;
+  onChange: (value: CropRect) => void;
+}) {
+  const drag = useRef<{ edge: CropEdge; x: number; y: number; rect: CropRect } | null>(null);
+  return (
+    <div className="crop-bounds-editor">
+      <small>裁切范围：拖动图片上的边缘调整。</small>
+      <div
+        className="crop-bounds-source"
+        style={{
+          aspectRatio: `${image.width} / ${image.height}`,
+          width: `min(100%, ${Math.min(420, (320 * Number(image.width)) / Number(image.height))}px)`,
+        }}
+      >
+        <img alt="原图裁切范围" src={image.thumbnailUrl || image.sourceUrl} />
+        <div
+          className="crop-bounds-box"
+          style={{
+            left: `${rect.x * 100}%`,
+            top: `${rect.y * 100}%`,
+            width: `${rect.width * 100}%`,
+            height: `${rect.height * 100}%`,
+          }}
+        >
+          {(["left", "right", "top", "bottom"] as const).map((edge) => (
+            <button
+              key={edge}
+              type="button"
+              aria-label={`调整${edge === "left" ? "左" : edge === "right" ? "右" : edge === "top" ? "上" : "下"}边裁切范围`}
+              className={`crop-bounds-handle crop-bounds-${edge}`}
+              onKeyDown={(event) => {
+                const deltaX =
+                  event.key === "ArrowLeft" ? -0.01 : event.key === "ArrowRight" ? 0.01 : 0;
+                const deltaY =
+                  event.key === "ArrowUp" ? -0.01 : event.key === "ArrowDown" ? 0.01 : 0;
+                if (edge === "left" || edge === "right" ? !deltaX : !deltaY) return;
+                event.preventDefault();
+                onChange(resizeCropRect(rect, edge, deltaX, deltaY));
+              }}
+              onPointerDown={(event) => {
+                event.stopPropagation();
+                drag.current = { edge, x: event.clientX, y: event.clientY, rect };
+                event.currentTarget.setPointerCapture(event.pointerId);
+              }}
+              onPointerMove={(event) => {
+                if (!drag.current) return;
+                const bounds =
+                  event.currentTarget.parentElement?.parentElement?.getBoundingClientRect();
+                if (!bounds) return;
+                onChange(
+                  resizeCropRect(
+                    drag.current.rect,
+                    drag.current.edge,
+                    (event.clientX - drag.current.x) / bounds.width,
+                    (event.clientY - drag.current.y) / bounds.height,
+                  ),
+                );
+              }}
+              onPointerUp={() => {
+                drag.current = null;
+              }}
+              onPointerCancel={() => {
+                drag.current = null;
+              }}
+              onLostPointerCapture={() => {
+                drag.current = null;
+              }}
+            />
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
@@ -2741,11 +2945,7 @@ function toBreedingProfilePayload(draft: CatDraft) {
 }
 
 function mergeCatStoryJson(existing: unknown, draft: CatDraft) {
-  const base = mergeCatStoryTextFields(existing, {
-    detail: draft.storyDetail,
-    diet: draft.diet,
-    personality: draft.storyPersonality,
-  });
+  const base = mergeCatStorySections(existing, draft.storySections);
   const imagePresentation = compactImagePresentation({
     ...(isRecord(base.imagePresentation) ? (base.imagePresentation as ImagePresentation) : {}),
     ...draft.imagePresentation,
@@ -2811,7 +3011,6 @@ function toCatDraft(cat: CatData): CatDraft {
     breedingStatusLabel: cat.breedingProfile?.statusLabel ?? "",
     breedingTrait: cat.breedingProfile?.trait ?? "",
     color: cat.color ?? "",
-    diet: readCatStoryText(storyJson, "diet"),
     gender: cat.gender ?? "",
     grade: cat.grade ?? "",
     imagePresentation,
@@ -2821,8 +3020,7 @@ function toCatDraft(cat: CatData): CatDraft {
     lifecycleStatus: cat.lifecycleStatus,
     name: cat.name,
     personality: cat.personality ?? "",
-    storyDetail: readCatStoryText(storyJson, "detail"),
-    storyPersonality: readCatStoryText(storyJson, "personality"),
+    storySections: readCatStorySections(storyJson, cat.personality, cat.breedingProfile?.trait),
     structureRatingRaw: stringifyJson(cat.kittenProfile?.structureRatingJson),
     visibility: cat.visibility as Visibility,
   };
@@ -3045,11 +3243,6 @@ function removeUndefinedObject<T extends Record<string, unknown>>(value: T) {
 
 function defaultCropRect(): CropRect {
   return { height: 1, width: 1, x: 0, y: 0 };
-}
-
-function clampUnit(value: number, fallback: number) {
-  if (!Number.isFinite(value)) return fallback;
-  return Math.max(0, Math.min(1, Math.round(value * 100) / 100));
 }
 
 function getSectionFromHash(): SectionKey {

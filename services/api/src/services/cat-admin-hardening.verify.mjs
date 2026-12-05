@@ -261,6 +261,26 @@ assert.deepEqual(
   { objectPositionX: 50, objectPositionY: 40, zoom: 1.2 },
   "storyJson round trip should preserve imagePresentation",
 );
+const sections = Array.from({ length: 6 }, (_, sortOrder) => ({
+  id: `section-${sortOrder}`,
+  title: `自定义标题 ${sortOrder}`,
+  content: `内容 ${sortOrder}`,
+  sortOrder,
+}));
+await routeJson(`/cats/${storyCat.id}`, admin, "PATCH", {
+  storyJson: { ...updatedStoryCat.storyJson, sections },
+});
+const reopenedStoryCat = await routeJson(`/cats/${storyCat.id}`, null, "GET");
+assert.deepEqual(
+  reopenedStoryCat.storyJson.sections,
+  sections,
+  "public cat detail should preserve every section and its order",
+);
+assert.equal(
+  reopenedStoryCat.storyJson.personality,
+  "keep personality",
+  "saving sections must preserve legacy story fields",
+);
 
 console.info("cat admin hardening verification passed");
 await prisma.$disconnect();
