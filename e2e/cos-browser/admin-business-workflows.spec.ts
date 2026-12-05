@@ -52,10 +52,16 @@ test("cat profile can be created, edited, hidden and read back from SQLite", asy
   await workspace.getByLabel("颜色").fill("蓝银虎斑");
   await workspace.getByLabel("生命周期").selectOption("growing");
   await workspace.getByLabel("可见性").selectOption("visible");
-  await workspace.getByLabel("性格备注").fill("温柔亲人");
-  await workspace.getByLabel("storyJson.detail").fill("测试猫咪故事，保留完整内容。");
-  await workspace.getByLabel("storyJson.personality").fill("喜欢互动");
-  await workspace.getByLabel("storyJson.diet").fill("主食罐与冻干");
+  for (const [title, content] of [
+    ["详细介绍", "测试猫咪故事，保留完整内容。"],
+    ["性格介绍", "温柔亲人，喜欢互动"],
+    ["饮食习惯", "主食罐与冻干"],
+  ]) {
+    await workspace.getByRole("button", { name: "添加介绍分段" }).click();
+    const card = workspace.locator(".story-section-card").last();
+    await card.getByLabel("标题").fill(title);
+    await card.getByLabel("内容").fill(content);
+  }
   const createdResponse = page.waitForResponse(
     (response) => response.url() === `${API_ORIGIN}/cats` && response.request().method() === "POST",
   );
@@ -70,13 +76,13 @@ test("cat profile can be created, edited, hidden and read back from SQLite", asy
     color: "蓝银虎斑",
     lifecycle_status: "growing",
     visibility: "visible",
-    personality: "温柔亲人",
+    personality: null,
   });
-  expect(JSON.parse(readCat(catId).story_json ?? "null")).toMatchObject({
-    detail: "测试猫咪故事，保留完整内容。",
-    personality: "喜欢互动",
-    diet: "主食罐与冻干",
-  });
+  expect(JSON.parse(readCat(catId).story_json ?? "null").sections).toMatchObject([
+    { title: "详细介绍", content: "测试猫咪故事，保留完整内容。", sortOrder: 0 },
+    { title: "性格介绍", content: "温柔亲人，喜欢互动", sortOrder: 1 },
+    { title: "饮食习惯", content: "主食罐与冻干", sortOrder: 2 },
+  ]);
 
   await page.reload();
   await page.getByRole("link", { name: "其它猫咪" }).click();
@@ -86,9 +92,9 @@ test("cat profile can be created, edited, hidden and read back from SQLite", asy
     .getByRole("button", { name: "编辑" })
     .click();
   await expect(workspace.getByLabel("生日")).toHaveValue("2024-02-29");
-  await expect(workspace.getByLabel("storyJson.diet")).toHaveValue("主食罐与冻干");
+  await expect(workspace.locator(".story-section-card").nth(2).getByLabel("内容")).toHaveValue("主食罐与冻干");
   await workspace.getByLabel("颜色").fill("蓝烟色");
-  await workspace.getByLabel("性格备注").fill("");
+  await workspace.locator(".story-section-card").nth(1).getByLabel("内容").fill("温柔，喜欢互动");
   await workspace.getByLabel("生命周期").selectOption("retired");
   await workspace.getByLabel("可见性").selectOption("hidden");
   const updatedResponse = page.waitForResponse(
@@ -109,7 +115,7 @@ test("cat profile can be created, edited, hidden and read back from SQLite", asy
   expect(publicResponse.status()).toBe(404);
   const adminResponse = await request.get(`${API_ORIGIN}/cats/${catId}`, { headers });
   expect(adminResponse.status()).toBe(200);
-  expect((await adminResponse.json()).data.storyJson.diet).toBe("主食罐与冻干");
+  expect((await adminResponse.json()).data.storyJson.sections[2].content).toBe("主食罐与冻干");
   await page.reload();
   await page.getByRole("link", { name: "其它猫咪" }).click();
   await page
@@ -119,7 +125,7 @@ test("cat profile can be created, edited, hidden and read back from SQLite", asy
     .click();
   await expect(workspace.getByLabel("颜色")).toHaveValue("蓝烟色");
   await expect(workspace.getByLabel("可见性")).toHaveValue("hidden");
-  await expect(workspace.getByLabel("性格备注")).toHaveValue("");
+  await expect(workspace.locator(".story-section-card").nth(1).getByLabel("内容")).toHaveValue("温柔，喜欢互动");
   await workspace.getByRole("button", { name: "取消" }).click();
   await page
     .getByRole("row")

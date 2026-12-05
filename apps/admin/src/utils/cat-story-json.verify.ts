@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
-import { mergeCatStoryTextFields } from "./cat-story-json.ts";
+import { mergeCatStorySections, mergeCatStoryTextFields } from "./cat-story-json.ts";
+import { readCatStorySections } from "../../../../packages/shared/src/cat-story-sections.ts";
 
 const original = {
   detail: "old detail",
@@ -44,3 +45,21 @@ assert.deepEqual(
 );
 
 console.info("cat storyJson round-trip verification passed");
+
+const sections = Array.from({ length: 6 }, (_, sortOrder) => ({
+  id: `s${sortOrder}`,
+  title: `标题${sortOrder}`,
+  content: `内容${sortOrder}`,
+  sortOrder,
+}));
+const withSections = mergeCatStorySections(original, sections);
+assert.deepEqual(
+  readCatStorySections(JSON.parse(JSON.stringify(withSections)), "old personality"),
+  sections,
+);
+assert.deepEqual(withSections.unknownKey, original.unknownKey);
+assert.deepEqual(withSections.imagePresentation, original.imagePresentation);
+assert.deepEqual(
+  readCatStorySections(mergeCatStorySections(withSections, []), "old personality"),
+  [],
+);
