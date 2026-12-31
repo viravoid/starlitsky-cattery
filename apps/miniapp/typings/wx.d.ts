@@ -74,6 +74,8 @@ declare const wx: {
       envVersion: "develop" | "trial" | "release";
     };
   };
+  getDeviceInfo?(): { platform?: string };
+  getSystemInfoSync?(): { platform?: string };
   showToast(options: { title: string; icon?: "none" | "success" | "error" | "loading" }): void;
   navigateTo(options: { url: string; fail?(): void }): void;
   navigateBack(options?: { delta?: number }): void;
